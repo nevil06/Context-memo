@@ -33,7 +33,8 @@ export default async function configCommand(options) {
     const config = await readConfig();
     const historyConfig = await getHistoryConfig();
     const finalConfig = {
-      geminiApiKey: config.geminiApiKey,
+      geminiApiKey: config.geminiApiKey ? config.geminiApiKey.slice(0, 4) + '…' + config.geminiApiKey.slice(-4) : undefined,
+      model: config.model || 'gemini-flash-lite-latest (default)',
       historyEnabled: config.historyEnabled !== undefined ? config.historyEnabled : historyConfig.historyEnabled,
       historyLimit: config.historyLimit !== undefined ? config.historyLimit : historyConfig.historyLimit
     };
@@ -49,6 +50,14 @@ export default async function configCommand(options) {
     config.geminiApiKey = options.key;
     await writeConfig(config);
     console.log(chalk.green('✅ Gemini API key saved to ~/.recall/config.json'));
+    updated = true;
+  }
+
+  if (options.model) {
+    const config = await readConfig();
+    config.model = options.model;
+    await writeConfig(config);
+    console.log(chalk.green(`✅ model saved as ${config.model} to ~/.recall/config.json`));
     updated = true;
   }
 
@@ -89,6 +98,11 @@ export default async function configCommand(options) {
 export async function getApiKey() {
   const config = await readConfig();
   return config.geminiApiKey;
+}
+
+export async function getModel() {
+  const config = await readConfig();
+  return process.env.MEMO_MODEL || config.model;
 }
 
 export async function getHistoryConfig() {

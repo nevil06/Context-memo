@@ -37,11 +37,11 @@ export default async function statusCommand() {
   // Project info
   console.log(chalk.bold('📦 Project'));
   console.log(chalk.white(`Type: ${proj.type || 'Unknown'}`));
-  console.log(chalk.white(`Stack: ${proj.stack || 'Unknown'}`));
+  console.log(chalk.white(`Stack: ${Array.isArray(proj.stack) ? proj.stack.join(', ') : (proj.stack || 'Unknown')}`));
   console.log('');
 
   // Progress bar
-  const percent = progress.percent_done || 0;
+  const percent = Number(progress.percent_done) || 0;
   const barLength = 40;
   const filled = Math.round((percent / 100) * barLength);
   const empty = barLength - filled;
@@ -52,7 +52,7 @@ export default async function statusCommand() {
 
   const bar = barColor('█'.repeat(filled)) + chalk.gray('░'.repeat(empty));
   console.log(chalk.bold('📊 Progress'));
-  console.log(`${bar} ${percent}%`);
+  console.log(progress.percent_done == null ? chalk.gray('not analysed (run memo scan with AI)') : `${bar} ${percent}%`);
   console.log(chalk.gray(`Phase: ${progress.phase || 'unknown'}`));
   console.log('');
 
@@ -100,7 +100,7 @@ export default async function statusCommand() {
   if (task.continue_here && task.continue_here.file) {
     console.log(chalk.cyan.bold('▶ Continue at'));
     console.log(chalk.cyan(`  File: ${task.continue_here.file}`));
-    console.log(chalk.cyan(`  Location: ${task.continue_here.location}`));
+    if (task.continue_here.location) console.log(chalk.cyan(`  Location: ${task.continue_here.location}`));
     console.log(chalk.cyan(`  Do: ${task.continue_here.instruction}`));
     console.log('');
   }
