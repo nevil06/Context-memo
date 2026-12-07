@@ -14,6 +14,11 @@ import { SymbolRegistry } from './src/registry/symbolRegistry.js';
 import assert from 'assert';
 import fsSync from 'fs';
 import path from 'path';
+import os from 'os';
+
+// Run in a throw-away directory: this test writes .recall/memory.yaml and must
+// never overwrite the real project memory.
+process.chdir(fsSync.mkdtempSync(path.join(os.tmpdir(), 'memo-history-test-')));
 
 // Subclass HistoryRetriever to simulate CLI execution
 class MockHistoryRetriever extends HistoryRetriever {

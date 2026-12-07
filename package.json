@@ -6,6 +6,10 @@
     "memo": "./bin/memo.js"
   },
   "type": "module",
+  "scripts": {
+    "eval": "node eval/run-eval.js --local",
+    "eval:ai": "node eval/run-eval.js --local --ai --judge --self"
+  },
   "main": "./bin/memo.js",
   "files": [
     "bin/",

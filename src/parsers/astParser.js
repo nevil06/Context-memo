@@ -4,6 +4,8 @@
  */
 
 import { parseJavaScript } from './jsParser.js';
+import { parsePython } from './pyParser.js';
+import { parseGo } from './goParser.js';
 
 const PARSERS = {
   '.js': parseJavaScript,
@@ -11,7 +13,20 @@ const PARSERS = {
   '.cjs': parseJavaScript,
   '.jsx': parseJavaScript,
   '.ts': parseJavaScript,
-  '.tsx': parseJavaScript
+  '.mts': parseJavaScript,
+  '.cts': parseJavaScript,
+  '.tsx': parseJavaScript,
+  '.py': parsePython,
+  '.go': parseGo
+};
+
+const LANGUAGES = {
+  '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript',
+  '.ts': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '.tsx': 'typescript',
+  '.py': 'python', '.java': 'java', '.go': 'go', '.rs': 'rust', '.cpp': 'cpp', '.cc': 'cpp',
+  '.c': 'c', '.h': 'c', '.hpp': 'cpp', '.cs': 'csharp', '.rb': 'ruby', '.php': 'php',
+  '.swift': 'swift', '.kt': 'kotlin', '.vue': 'vue', '.svelte': 'svelte', '.dart': 'dart',
+  '.scala': 'scala', '.sh': 'shell'
 };
 
 /**
@@ -39,16 +54,22 @@ export async function parseFile(content, filePath) {
  * Check if file type is supported
  */
 export function isSupported(filePath) {
-  const ext = getExtension(filePath);
-  return ext in PARSERS;
+  return getExtension(filePath) in PARSERS;
 }
 
 /**
- * Get file extension
+ * Language name for a file path ('unknown' if unrecognised)
+ */
+export function languageOf(filePath) {
+  return LANGUAGES[getExtension(filePath)] || 'unknown';
+}
+
+/**
+ * Get file extension (lower-cased)
  */
 function getExtension(filePath) {
-  const match = filePath.match(/\.[^.]+$/);
-  return match ? match[0] : '';
+  const match = String(filePath).match(/\.[^./\\]+$/);
+  return match ? match[0].toLowerCase() : '';
 }
 
 /**

@@ -39,7 +39,11 @@ program
   .description('Scan project and generate memory with Gemini')
   .option('--quick', 'Quick scan with fewer files')
   .option('--local', 'Local-only scan without API (privacy mode)')
-  .action(scanCommand);
+  .option('-y, --yes', 'Save without asking for confirmation (non-interactive)')
+  .option('--force', 'Force a full AI analysis even if nothing changed')
+  .option('--model <model>', 'Gemini model to use (default: gemini-flash-lite-latest, with automatic fallback)')
+  .option('--dry-run', 'Show the result without writing anything')
+  .action((options) => scanCommand(options));
 
 program
   .command('update [message]')
@@ -66,6 +70,7 @@ program
   .command('config')
   .description('Configure recall settings')
   .option('--key <key>', 'Set Gemini API key')
+  .option('--model <model>', 'Set default Gemini model')
   .option('--show', 'Show current configuration')
   .option('--history-enabled <enabled>', 'Enable/disable local history search (true|false)')
   .option('--history-limit <limit>', 'Set max snippets per file pulled from history search')
