@@ -1,43 +1,38 @@
 # context-memo 🧠
 
-**Hybrid AI Memory Layer: Local Knowledge Graph + AI-Powered Reasoning**
+**Persistent, verified project memory for AI coding agents.**
 
-Never lose context when switching AI coding agents. context-memo combines local code analysis (Graphify-style) with AI-powered task reasoning to create persistent memory that survives agent switches.
+When your credits run out or you switch from Claude to Cursor to Copilot, the new agent knows nothing about your project. `context-memo` scans your repo once, writes a compact `.recall/memory.yaml`, and turns it into a paste-ready briefing, so the next agent can pick up exactly where the last one stopped.
 
-## The Problem
+## Why you can trust the memory
 
-When working with AI coding agents (Claude, Cursor, Windsurf, Copilot, etc.) and your credits run out or you switch accounts — the new AI agent has ZERO memory of the project. You waste time and tokens re-explaining everything from scratch.
+Most "AI memory" tools ask an LLM to describe your code and hope it's right. context-memo splits the work:
 
-## The Solution: Dual-Layer Hybrid Scan
+| Layer | What it produces | How |
+|---|---|---|
+| **1. Deterministic** | files, exports (named and default), imports, reverse dependencies, god nodes, entry points, env vars and where they're read, stack, scripts, TODO/FIXME markers, broken imports, recent commits | AST/parsers + manifests + git. **Never sent through the AI, so it can't be hallucinated.** |
+| **2. Semantic (Gemini)** | purpose, per-file roles, progress, what's broken, task state, next steps, decisions, handoff message | Structured JSON output (schema-validated), with the Layer 1 facts as evidence. Rules: code beats docs, cite real files, don't guess. |
+| **3. Verification** | a checked memory | Every file path and `function()` the AI mentions is checked against the real project. Unique references are auto-corrected, unverifiable claims are removed, and the result is logged in `_verification`. |
 
-`context-memo` solves this problem by using a **Dual-Layer Hybrid Scan Engine** that separates deterministic code structure analysis from high-level semantic reasoning:
+### Measured accuracy
 
-1. **Layer 1: Structural Parsing (Deterministic & Private)**
-   - Babel AST-based local parsing extracts imports, exports, symbols, and code trees.
-   - Maps file relationships and imports **locally and with 100% accuracy**.
-   - **Zero AI hallucinations** for codebase structure, dependencies, or function exports.
+The repo includes an independent benchmark (`eval/`): 6 fixture projects with **hand-written ground truth** (ESM Express API, TypeScript/React with path aliases, CommonJS CLI, Python/Flask, Go service, npm-workspaces monorepo), each with a real git history, uncommitted work-in-progress, planted bugs, and **traps** (stale docs that claim features that don't exist). It also runs on a clean clone of this repo and grades the second, incremental scan after further code changes.
 
-2. **Layer 2: Semantic Reasoning (AI-Powered via Gemini)**
-   - Uses the Gemini API strictly for what it excels at: analyzing the project's high-level purpose, progress, broken features, and drafting contextual developer handoff briefs.
-   - Prompt format is heavily optimized, excluding deep syntax to minimize token usage.
+| Check | Result |
+|---|---|
+| Structural facts (exports, imports, entry points, env vars, stack, god nodes) | **100%** (local and AI modes) |
+| File/symbol references in AI-written text | **100%** |
+| Stale-doc traps avoided | **100%** |
+| Planted bugs / WIP surfaced | **100%** |
+| AI statements fact-checked by a stronger LLM judge | **≥ 99%** |
+| **Overall (AI mode)** | **≥ 99%** |
 
-3. **Layer 3: Orchestrated Synthesis**
-   - The scanner merges deterministic local code analysis and AI reasoning into a cohesive `.recall/memory.yaml` briefing.
-   - Employs **Incremental Change Detection** via MD5 file hashes, scanning only modified files to save 60-90% of prompt tokens on subsequent scans.
+Run it yourself:
 
-## Features
-
-- 🔍 **Local Knowledge Graph** — Analyzes code structure without API calls
-- 🧠 **AI-Powered Reasoning** — Uses Gemini for deep insights
-- 🔗 **History Grounding** — Ground AI reasoning against your local session history (optional)
-- 📊 **Incremental Updates** — Only scans changed files (saves 60-90% tokens)
-- � **Privacy Mode** — Local-only scanning (--local flag)
-- 🎯 **Exact Continuation** — Tells next agent exactly where to continue
-- 📝 **Decision Log** — Tracks key architectural decisions
-- 🤖 **Agent Integration** — Works with Claude, Cursor, Windsurf, Copilot, Aider, etc.
-- 👀 **Auto-Scan** — Watch mode for active development
-- 🆓 **100% free** — Uses Gemini 2.5 Flash Lite API (no credit card needed)
-- 💰 **Token Efficient** — Incremental scans save massive amounts of tokens
+```bash
+npm run eval        # deterministic layer, no API key needed
+npm run eval:ai     # full pipeline + LLM judge (uses your Gemini key)
+```
 
 ## Installation
 
@@ -45,300 +40,110 @@ When working with AI coding agents (Claude, Cursor, Windsurf, Copilot, etc.) and
 npm install -g context-memo
 ```
 
-## Quick Start
+Requires Node.js ≥ 18. Git is optional but recommended, since task state comes from git history.
+
+## Quick start
 
 ```bash
-# 1. Initialize in your project
-memo init
-
-# 2. Set your free Gemini API key
-memo config --key YOUR_KEY
-
-# 3. Scan your project
-memo scan
-
-# 4. Load the briefing (copies to clipboard)
-memo load
+memo init                      # create .recall/
+memo config --key YOUR_KEY     # free Gemini key (or set GEMINI_API_KEY)
+memo scan                      # analyse the project
+memo load                      # print the briefing and copy it to the clipboard
 ```
 
-Paste the briefing into your AI agent and it instantly understands your entire project.
+Paste the briefing into your agent.
 
-## Getting a Free Gemini API Key
+No API key, or private code? `memo scan --local` builds the full deterministic layer (structure, env vars, entry points, git task state) with **zero network calls**.
 
-1. Visit: https://aistudio.google.com/app/apikey
-2. Click "Create API Key" (no credit card required)
-3. Copy your key
-4. Run: `memo config --key YOUR_KEY`
+### Getting a free Gemini API key
 
-## Optional: Install Local History CLI for Grounded Reasoning
+1. Visit https://aistudio.google.com/app/apikey
+2. Create an API key (no credit card)
+3. `memo config --key YOUR_KEY`
 
-`context-memo` integrates with a local history command-line indexer to ground AI reasoning in your actual past session history. This allows `context-memo` to check if a proposed step was previously tried and failed, preventing unsupervised agent runs from looping on dead ends.
-
-Installing the history indexer is entirely optional, and `context-memo` will work identically without it if missing.
-
-To enable history grounding:
-1. Install the history indexer CLI via its official installation instructions.
-2. Run the history indexer in your projects to record session history.
-3. `context-memo` will automatically detect the indexer at runtime and configure `historyEnabled` to `true`.
-4. Configure limits or disable it at any time:
-   ```bash
-   memo config --history-enabled false
-   memo config --history-limit 5
-   ```
+The free tier has **per-model daily request limits** (around 20 requests/day for some models). context-memo makes **one request per scan** and only calls the API when code, config or git HEAD changed. If a model is out of quota, overloaded or retired, it **falls back automatically** to the next free model (`gemini-flash-lite-latest` → `gemini-3.5-flash-lite` → `gemini-2.5-flash-lite` → `gemini-flash-latest` → `gemini-2.5-flash`).
 
 ## Commands
 
-### `memo init`
-Initialize `.recall/` folder in your project with blank templates.
+### `memo scan [options]`
 
-### `memo scan [--quick] [--local]`
-Scan entire project and generate memory.
+| Option | Meaning |
+|---|---|
+| `--local` | Deterministic layer only; no API calls |
+| `-y, --yes` | Save without the confirmation prompt (automatically on when not in a TTY, e.g. when an agent runs it) |
+| `--force` | Full AI re-analysis even if nothing changed |
+| `--model <m>` | Gemini model to use (default `gemini-flash-lite-latest`) |
+| `--quick` | Smaller prompt (fewer source bytes sent) |
+| `--dry-run` | Show the result without writing anything |
 
-**Modes:**
-- **First scan**: Full analysis with AI
-- **Subsequent scans**: Incremental (only changed files) — saves 60-90% tokens
-- **--quick**: Faster scan with fewer files
-- **--local**: Privacy mode (no API calls, local analysis only)
+How scans behave:
+- **First scan:** full analysis.
+- **Later scans:** incremental. Only changed and added files are sent along with the previous memory. Removed files disappear automatically.
+- **Nothing changed:** the previous AI analysis is reused (0 tokens); the deterministic layer is always recomputed.
 
-**What it does:**
-1. Builds local knowledge graph (imports, exports, dependencies)
-2. Detects changed files (incremental updates)
-3. Identifies "god nodes" (most critical components)
-4. Calls Gemini API (only for changes, or skip with --local)
-5. Generates comprehensive memory.yaml
-
-**Token optimization:**
-- First scan: ~15,000 tokens
-- Incremental scan: ~2,000-5,000 tokens (60-90% savings!)
-- Local mode: 0 tokens
-
-### `memo watch` 🆕
-Watch project and auto-scan on file changes.
-- Monitors code files for changes
-- Auto-scans 10 seconds after changes stop
-- Uses incremental scanning (saves tokens)
-- Perfect for active development
-- Press Ctrl+C to stop
+Supported languages: full symbol and import analysis for **JavaScript/TypeScript** (ESM, CommonJS, JSX/TSX, tsconfig `paths`, workspaces), **Python** (relative and absolute imports, `__all__`), and **Go** (go.mod packages). Other languages get file inventory, env var detection and AI roles. File listing respects `.gitignore`.
 
 ### `memo load [--mode=quick|full|onboard]`
-Load and display agent briefing (copies to clipboard).
-- `full` (default): Complete briefing (~2000 tokens)
-- `quick`: Condensed briefing (~400 tokens)
-- `onboard`: Full briefing + asks agent to confirm understanding
-
-### `memo status`
-Show terminal dashboard with project status, progress, components.
+Builds the agent briefing and copies it to the clipboard.
 
 ### `memo update [message]`
-Update task state and progress interactively.
+Interactively record what you did, where to continue, and next steps. A developer-recorded task state is treated as authoritative by later scans.
+
+### `memo status`
+Terminal dashboard.
+
+### `memo watch`
+Re-scans (incrementally) 10 seconds after code changes stop.
 
 ### `memo install <agent>`
-Install context-memo integration for AI agents:
-- `claude` → `.claude/CLAUDE.md`
-- `cursor` → `.cursor/rules/context-memo.md`
-- `windsurf` → `.windsurf/rules/context-memo.md`
-- `copilot` → `.github/copilot-instructions.md`
-- `aider` → `.aider.conf.yml`
-- `antigravity` → `.antigravity/rules.md`
+Adds context-memo instructions for `claude`, `cursor`, `windsurf`, `copilot`, `aider` or `antigravity`.
 
-### `memo config [--key KEY] [--show]`
-Configure settings (API key stored at `~/.recall/config.json`).
+### `memo config [--key KEY] [--model MODEL] [--show]`
+Settings live in `~/.recall/config.json`. `--show` masks the key. Environment overrides: `GEMINI_API_KEY`, `MEMO_MODEL`.
 
-### `memo validate`
-Validate repository code for hallucinations and errors.
+### Analysis commands
+`memo validate`, `memo health`, `memo trust`, `memo timeline`, `memo local <action>`: code validation, repository health, trust metrics, edit timeline and the local (Ollama) runtime. These read `.recall/graph.json` and `.recall/symbol_registry.json`, which `memo scan` produces.
 
-**What it does:**
-1. Syntax validation (AST parsing)
-2. Import validation (verify all imports exist)
-3. Symbol validation (verify all symbols exist)
-4. Path validation (verify all paths are valid)
-5. Generates confidence score
+## What's in `.recall/memory.yaml`
 
-### `memo health [--format full|summary] [--save]`
-Display repository health dashboard with metrics and recommendations.
-
-**What it shows:**
-- Overall health score (0-100) with grade
-- God files (highly connected files)
-- Circular dependencies
-- Architecture drift
-- Bottlenecks and unstable modules
-- Orphaned files
-- Complexity hotspots
-- Actionable recommendations
-
-### `memo trust [--format full|summary] [--save]`
-Display AI trust meter with confidence metrics.
-
-**What it shows:**
-- Overall trust score (0-100) with grade
-- Symbol verification rate
-- Import validation rate
-- Hallucination risk assessment
-- Validation history and trends
-- Verified/unverified symbols
-- Recommendations
-
-### `memo timeline [--file <path>] [--compare id1,id2] [--save]`
-Display edit replay timeline with change history.
-
-**What it shows:**
-- Recent changes with timestamps
-- Impact analysis (blast radius, risk score)
-- Most changed files
-- High risk changes
-- Change comparison
-- 7-day activity visualization
-
-### `memo local <action> [options]`
-Manage local-first runtime for offline operation.
-
-**Actions:**
-- `init` — Initialize local runtime (Ollama integration)
-- `status` — Check runtime status
-- `test` — Test models
-- `search` — Semantic search with local embeddings
-- `analyze` — Analyze code locally
-- `embeddings` — Manage embedding cache
-
-## How It Works: The Dual-Layer Synthesis
-
-```mermaid
-graph TD
-    A[Codebase Files] --> B[Layer 1: AST Structural Parsing]
-    A --> C[Layer 2: AI-Powered Semantic Analysis]
-    
-    B --> D["Deterministic Metadata<br>- Exact Imports/Exports<br>- Dependency Connections<br>- Component Hashes"]
-    C --> E["Semantic Insights<br>- Component Role<br>- Task Progression<br>- Human-style Handoff"]
-    
-    D --> F[Dual-Layer Synthesis Engine]
-    E --> F
-    
-    F --> G[.recall/memory.yaml]
-    style G fill:#00c853,stroke:#000,stroke-width:2px,color:#fff
+```yaml
+project:          # name, purpose, type, languages, stack, entry_points,
+                  # environment_vars (with used_in files), scripts, dependencies
+knowledge_graph:
+  god_nodes:      # most-connected files, with exact counts
+  components:     # every code file: role, status, exports, default_export,
+                  # depends_on, packages, imported_by
+  unresolved_imports:   # imports pointing at files that don't exist
+  data_flow, api_endpoints, data_models, external_services
+progress:         # percent_done, phase, what_works, what_is_broken, what_is_missing, technical_debt
+task_state:       # last_task, current_problem, continue_here{file,location,instruction},
+                  # next_steps, completed_recently (from git)
+todos:            # TODO/FIXME/BUG markers with file:line
+decisions:
+handoff_message:  # the 4-6 sentence briefing for a new agent
+_verification:    # how many AI references were checked, fixed or removed
+_meta:            # model, scan type, git HEAD, token usage
 ```
 
-### The Scan Flow:
+Other files: `task_state.yaml` (current task), `decisions.log` (append-only, so manual entries survive scans), `graph.json`, `symbol_registry.json`, `file_hashes.json`.
 
-1. **Step 1: File & Change Detection**: Scanner runs locally, hashes files (MD5), and computes changed/added/deleted files since the last scan (saving 60-90% tokens).
-2. **Step 2: Local Structural Scan**: Local parser builds the dependency graph, identifies "god nodes" (critical files), and writes all import-export bindings deterministically.
-3. **Step 3: AI Prompting**: Prompt compiler builds a lean task context and invokes the Gemini API.
-4. **Step 4: Synthesis & Verification**: The scan orchestrator merges structural dependencies with Gemini's semantic insights, validating the output schema before saving the verified `.recall/memory.yaml` briefing.
-
-### The Efficiency & Accuracy Result:
-- **Zero Hallucinations**: Components and connections are 100% verified locally.
-- **First Scan**: `memo scan` → Full analysis (optimized context).
-- **Subsequent Scans**: `memo scan` → Incremental scan (sends only delta, **saving ~90% tokens**).
-- **No Changes**: `memo scan` → Instantly reuses existing memory without invoking the API.
-- **Privacy Mode**: `memo scan --local` → 100% local analysis, bypasses Gemini API completely.
-
-## Memory Structure
-
-`.recall/memory.yaml` contains:
-
-- **Project DNA**: name, purpose, stack, constraints
-- **Knowledge Graph**: components, dependencies, data flow, god nodes
-- **Progress**: what works, what's broken, what's missing, tech debt
-- **Task State**: last task, current problem, exact continuation point
-- **Decisions**: key architectural decisions with reasoning
-- **Handoff Message**: 4-6 sentence summary for new agents
-
-## Example Workflow
+## Example workflow
 
 ```bash
-# Day 1: Start project with Claude
-memo init
-memo scan
-memo load  # Paste into Claude
+# Day 1 – Claude
+memo init && memo scan && memo load
 
-# ... work with Claude until credits run out ...
-
-# Day 2: Switch to Cursor
-memo update  # Update progress
-memo load    # Paste into Cursor
-# Cursor instantly knows everything!
-
-# Day 3: Switch to Windsurf
-memo load    # Paste into Windsurf
-# No re-explanation needed!
+# Credits run out mid-task
+memo update          # optional: note where you stopped
+memo load            # paste into Cursor; it knows the WIP file and next steps
 ```
 
-## Use Cases
+Tips: commit `.recall/` to share memory with your team; use `memo watch` during active development, or a pre-commit hook (`setup-auto-scan.sh` / `.bat`).
 
-- 💳 **Credits ran out** — switch to different AI agent without losing context
-- 👥 **Team handoffs** — new developer gets instant project understanding
-- 🔄 **Context switching** — return to project after weeks away
-- 🤖 **Multi-agent workflows** — use different agents for different tasks
-- 📚 **Documentation** — auto-generated project memory as documentation
+## Tech stack
 
-## File Structure
-
-```
-your-project/
-├── .recall/
-│   ├── memory.yaml        ← Complete project memory
-│   ├── task_state.yaml    ← Current task state
-│   ├── decisions.log      ← Decision history
-│   └── .gitkeep          ← Commit this folder!
-```
-
-## Tips
-
-- Run `memo scan` after major changes
-- Run `memo update` before switching agents
-- Use `memo watch` during active development for auto-updates
-- Commit `.recall/` folder to git for team sharing
-- Use `memo status` for quick project overview
-- Use `--quick` flag for faster scans during development
-
-## Auto-Scan Options
-
-### Option 1: Watch Mode (Recommended for Development)
-```bash
-memo watch
-```
-Automatically scans when you save files. Perfect for active development!
-
-### Option 2: Git Hook (Recommended for Teams)
-```bash
-# Run setup script
-bash setup-auto-scan.sh    # Unix/Mac/Linux
-setup-auto-scan.bat         # Windows
-```
-Automatically scans before every git commit. Great for keeping team memory in sync!
-
-### Option 3: Manual
-```bash
-memo scan
-```
-Run manually when you want to update the memory.
-
-## Tech Stack
-
-- Node.js (ES modules)
-- Gemini 1.5 Flash API (free tier)
-- commander, js-yaml, chalk, inquirer, clipboardy
-
-## Requirements
-
-- Node.js >= 18.0.0
-- Free Gemini API key
+Node.js (ESM), `@babel/parser`, Gemini API (structured output), commander, js-yaml, chalk, inquirer, clipboardy.
 
 ## License
 
 MIT
-
-## Contributing
-
-Issues and PRs welcome!
-
-## Credits
-
-Inspired by:
-- Graphify (knowledge graphs for code)
-- Agent handoff patterns
-- The pain of losing AI context when switching agents
-
----
-
-**Never lose AI context again. One command. Instant understanding.**

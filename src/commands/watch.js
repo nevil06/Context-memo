@@ -1,7 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import chalk from 'chalk';
-import { execSync } from 'child_process';
+import scanCommand from './scan.js';
+
+let scanning = false;
+async function runScan() {
+  if (scanning) return;
+  scanning = true;
+  try {
+    await scanCommand({ quick: true, yes: true });
+  } finally {
+    scanning = false;
+  }
+}
 
 let scanTimeout = null;
 const DEBOUNCE_MS = 10000; // Wait 10 seconds after last change
@@ -18,7 +29,7 @@ export default async function watchCommand(options) {
   // Initial scan
   console.log(chalk.yellow('🔍 Running initial scan...'));
   try {
-    execSync('node bin/memo.js scan --quick', { stdio: 'inherit', cwd: projectDir });
+    await runScan();
   } catch (error) {
     console.log(chalk.red('Initial scan failed'));
   }
@@ -30,7 +41,8 @@ export default async function watchCommand(options) {
     if (!filename) return;
 
     // Skip ignored directories
-    const shouldSkip = skipDirs.some(dir => filename.includes(dir));
+    const segments = filename.split(/[\\/]/);
+    const shouldSkip = segments.some(seg => skipDirs.includes(seg));
     if (shouldSkip) return;
 
     // Only watch code files
@@ -53,8 +65,9 @@ export default async function watchCommand(options) {
       changedFiles.clear();
       
       try {
-        execSync('node bin/memo.js scan --quick', { stdio: 'inherit', cwd: projectDir });
-        console.log(chalk.green('✅ Memory updated\n'));
+        runScan()
+          .then(() => console.log(chalk.green('✅ Memory updated\n')))
+          .catch(() => console.log(chalk.red('❌ Scan failed\n')));
       } catch (error) {
         console.log(chalk.red('❌ Scan failed\n'));
       }
