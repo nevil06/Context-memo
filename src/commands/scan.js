@@ -1,640 +1,306 @@
 import chalk from 'chalk';
 import inquirer from 'inquirer';
-import yaml from 'js-yaml';
-import fsSync from 'fs';
+import fs from 'fs/promises';
 import { scanProject, getGitInfo } from '../utils/scanner.js';
-import { buildGeminiPrompt } from '../utils/prompt.js';
-import { callGemini, estimateTokens } from '../utils/gemini.js';
-import { getApiKey, getHistoryConfig } from './config.js';
+import { buildSemanticPrompt, buildIncrementalSemanticPrompt, SEMANTIC_SCHEMA } from '../utils/prompt.js';
+import { callGeminiWithFallback, estimateTokens, DEFAULT_MODEL } from '../utils/gemini.js';
+import { getApiKey, getHistoryConfig, getModel } from './config.js';
 import { ensureRecallDir, writeYaml, writeFile, getRecallPath, readYaml, fileExists } from '../utils/fileUtils.js';
-import { buildKnowledgeGraphV2 as buildKnowledgeGraph, detectChangedFilesV2 as detectChangedFiles, buildGraphSummaryV2 as buildGraphSummary } from '../utils/graphBuilderV2.js';
-import { loadPreviousHashes, saveCurrentHashes, isFirstScan } from '../utils/hashStore.js';
+import { buildKnowledgeGraphV2 as buildKnowledgeGraph, detectChangedFilesV2 as detectChangedFiles } from '../utils/graphBuilderV2.js';
+import { loadPreviousHashes, saveCurrentHashes } from '../utils/hashStore.js';
+import { computeProjectFacts } from '../analysis/projectFacts.js';
+import { buildMemory, semanticFromMemory } from '../analysis/memoryBuilder.js';
 import { HistoryRetriever } from '../retrieval/historyRetriever.js';
 import { validateHistoryClaims } from '../validation/historyValidator.js';
 import { createChecksumEngine } from '../checksum/checksumEngine.js';
 import { createInvalidationStrategy } from '../checksum/invalidation.js';
-import path from 'path';
 
-export default async function scanCommand(options) {
-  console.log(chalk.blue('🔍 Scanning project...\n'));
+/**
+ * memo scan
+ *
+ * options: quick, local, yes, force, model, dryRun
+ */
+export default async function scanCommand(options = {}) {
+  const log = options.silent ? () => {} : console.log;
+  log(chalk.blue('🔍 Scanning project...\n'));
 
-  // Check if .recall exists
   const { exists } = await ensureRecallDir();
   if (!exists) {
-    console.log(chalk.red('❌ .recall/ folder not found. Run: memo init'));
-    return;
+    log(chalk.red('❌ .recall/ folder not found. Run: memo init'));
+    process.exitCode = 1;
+    return null;
   }
 
-  const quick = options.quick || false;
-  const localOnly = options.local || false;
-  const firstScan = await isFirstScan() || !(await fileExists(getRecallPath('memory.yaml')));
+  const root = process.cwd();
+  const quick = !!options.quick;
+  const localOnly = !!options.local;
+
+  // Previous memory (tolerate corrupted / template files)
+  let previousMemory = null;
+  if (await fileExists(getRecallPath('memory.yaml'))) {
+    try {
+      previousMemory = await readYaml(getRecallPath('memory.yaml'));
+    } catch (error) {
+      log(chalk.yellow(`   ⚠️  Existing memory.yaml is not valid YAML (${error.message.split('\n')[0]}); doing a full scan.`));
+    }
+  }
+  const hasPreviousScan = !!(previousMemory && previousMemory._meta && previousMemory._meta.model);
 
   // Step 1: Scan files
-  console.log(chalk.gray('Step 1/9: Scanning files...'));
-  const files = await scanProject(quick);
-  
+  log(chalk.gray('Step 1/7: Scanning files...'));
+  const files = await scanProject(quick, root);
   const totalFiles = files.code.length + files.config.length + files.docs.length;
-  console.log(chalk.green(`✅ Found ${files.code.length} code files, ${files.config.length} configs, ${files.docs.length} docs (${totalFiles} total)`));
+  log(chalk.green(`✅ Found ${files.code.length} code files, ${files.config.length} configs, ${files.docs.length} docs`));
 
-  // Step 2: Build knowledge graph
-  console.log(chalk.gray('Step 2/9: Building knowledge graph...'));
-  const graph = await buildKnowledgeGraph(process.cwd(), files.code);
-  console.log(chalk.green(`✅ Graph built: ${graph.nodes.length} nodes, ${graph.edges.length} connections`));
-  console.log(chalk.cyan(`   God nodes: ${graph.godNodes.map(n => n.name).join(', ')}`));
+  // Step 2: Knowledge graph + deterministic facts
+  log(chalk.gray('Step 2/7: Building knowledge graph...'));
+  const graph = await buildKnowledgeGraph(root, files.code, { allFiles: files.all, saveRegistry: !options.dryRun });
+  const facts = computeProjectFacts(root, files, graph);
+  log(chalk.green(`✅ Graph: ${graph.stats.totalFiles} files, ${graph.stats.totalConnections} internal connections, ${graph.stats.externalPackages} packages`));
+  if (graph.godNodes.length) log(chalk.cyan(`   God nodes: ${graph.godNodes.map(n => n.file).join(', ')}`));
+  if (graph.parseErrors.length) log(chalk.yellow(`   ⚠️  ${graph.parseErrors.length} file(s) could not be parsed`));
 
-  // Save graph
-  await writeFile(getRecallPath('graph.json'), JSON.stringify(graph, null, 2));
+  // Step 3: Change detection over code + config files
+  log(chalk.gray('Step 3/7: Detecting changes...'));
+  const trackedFiles = [...files.code, ...files.config.map(f => ({ ...f, fullContent: f.fullContent }))];
+  const previousHashes = await loadPreviousHashes();
+  const changeInfo = await detectChangedFiles(previousHashes, trackedFiles);
 
-  // Step 3: Detect changes (if not first scan)
-  let changeInfo = null;
-  if (!firstScan) {
-    console.log(chalk.gray('Step 3/9: Detecting changes...'));
-    const previousHashes = await loadPreviousHashes();
-    changeInfo = await detectChangedFiles(previousHashes, files.code);
-    
-    if (changeInfo.hasChanges) {
-      console.log(chalk.yellow(`   📝 ${changeInfo.changed.length} changed, ${changeInfo.added.length} added, ${changeInfo.removed.length} removed`));
-    } else {
-      console.log(chalk.green('   ✅ No changes detected'));
-    }
-  } else {
-    console.log(chalk.gray('Step 3/9: First scan detected'));
-    console.log(chalk.cyan('   ✓ Full scan mode'));
-  }
+  // Step 4: Git
+  log(chalk.gray('Step 4/7: Gathering git info...'));
+  const gitInfo = await getGitInfo(root);
+  const headChanged = hasPreviousScan && gitInfo.available && previousMemory._meta.git_head && previousMemory._meta.git_head !== gitInfo.head;
+  if (!hasPreviousScan) log(chalk.cyan('   ✓ First scan: full analysis'));
+  else if (changeInfo.hasChanges) log(chalk.yellow(`   📝 ${changeInfo.changed.length} changed, ${changeInfo.added.length} added, ${changeInfo.removed.length} removed`));
+  else if (headChanged) log(chalk.yellow('   📝 New commits since last scan'));
+  else log(chalk.green('   ✅ No changes since last scan'));
 
-  // Step 4: Get git info
-  console.log(chalk.gray('Step 4/9: Gathering git info...'));
-  const gitInfo = await getGitInfo();
-  if (gitInfo.available) {
-    console.log(chalk.green(`   ✅ Git: branch ${gitInfo.branch}, ${gitInfo.log.split('\n').filter(l => l).length} recent commits`));
-  } else {
-    console.log(chalk.yellow('   ⚠️  Not a git repository'));
-  }
-
-  // Step 5: Query history grounding (if available)
-  console.log(chalk.gray('Step 5/9: Querying history grounding...'));
+  // Step 5: History grounding (optional)
+  log(chalk.gray('Step 5/7: History grounding...'));
   const historyConfig = await getHistoryConfig();
-  const historyRetriever = new HistoryRetriever({
-    log: console.log,
-    enabled: historyConfig.historyEnabled,
-    limit: historyConfig.historyLimit
-  });
+  const historyRetriever = new HistoryRetriever({ log, enabled: historyConfig.historyEnabled, limit: historyConfig.historyLimit });
   let historyContext = '';
-
-  if (await historyRetriever.isAvailable()) {
-    const filesToQuery = changeInfo
-      ? changeInfo.changed.concat(changeInfo.added)
-      : files.code.map(f => f.path);
-
+  if (!localOnly && await historyRetriever.isAvailable()) {
+    const filesToQuery = hasPreviousScan ? changeInfo.changed.concat(changeInfo.added) : files.code.map(f => f.path);
     const checksumEngine = createChecksumEngine();
     await checksumEngine.load();
     const invalidation = createInvalidationStrategy(checksumEngine);
     const toInvalidate = invalidation.checkInvalidation(graph, graph.registry || {}, graph.fileHashes);
-
     const historyByFile = await historyRetriever.retrieveForChangedFiles(filesToQuery, {
       staleFiles: toInvalidate.historyStaleFiles,
       currentHashes: graph.fileHashes
     });
-
-    const filesWithHistory = Object.keys(historyByFile).filter(f => historyByFile[f] && historyByFile[f].length > 0);
-    console.log(chalk.green(`   ✅ history grounding: ${filesWithHistory.length} files with prior session context`));
+    const withHistory = Object.keys(historyByFile).filter(f => historyByFile[f]?.length > 0);
+    log(chalk.green(`   ✅ ${withHistory.length} files with prior session context`));
     historyContext = historyRetriever.formatForPrompt(historyByFile);
   } else {
-    console.log(chalk.yellow('   ⚠️  history grounding not installed or disabled — skipping history grounding'));
+    log(chalk.gray('   – skipped (history indexer not installed, disabled, or local mode)'));
   }
 
-  // Step 6: Decide scan strategy
-  let memory;
+  // Developer-recorded task state (from `memo update`) is high-priority evidence
+  let manualTaskState = null;
+  try {
+    if (await fileExists(getRecallPath('task_state.yaml'))) {
+      const ts = await readYaml(getRecallPath('task_state.yaml'));
+      if (ts && ts.updated_by === 'user') manualTaskState = ts;
+    }
+  } catch { /* ignore */ }
+
+  // Step 6: Semantic layer
+  let semantic = null;
+  let previousSemantic = null;
+  let scanType;
   let tokensUsed = 0;
   let tokensSaved = 0;
+  const model = options.model || await getModel() || DEFAULT_MODEL;
+  const used = { model };
 
   if (localOnly) {
-    // LOCAL-ONLY MODE
-    console.log(chalk.gray('Step 6/9: Local-only mode (no API)...'));
-    memory = await buildLocalMemory(files, graph, gitInfo);
-    console.log(chalk.green('   ✅ Memory generated locally'));
-    console.log(chalk.yellow('   ⚠️  Confidence: LOW (no AI reasoning)'));
-    console.log(chalk.gray('Step 7/9: Skipped (local mode)'));
-    console.log(chalk.gray('Step 8/9: Skipped (local mode)'));
+    log(chalk.gray('Step 6/7: Local-only mode (no API call)'));
+    scanType = 'local';
   } else {
-    // HYBRID MODE (with API)
-    const apiKey = await getApiKey();
-    if (!apiKey) {
-      console.log(chalk.red('❌ Gemini API key not configured.'));
-      console.log(chalk.white('Run: ') + chalk.cyan('memo config --key YOUR_KEY'));
-      console.log(chalk.yellow('Or use: ') + chalk.cyan('memo scan --local') + chalk.white(' for local-only mode'));
-      return;
-    }
-
-    if (firstScan || !changeInfo || changeInfo.hasChanges) {
-      // Build prompt based on scan type
-      console.log(chalk.gray('Step 6/9: Building AI prompt...'));
-      
-      let prompt;
-      if (firstScan) {
-        console.log(chalk.cyan('   ✓ Using FULL scan (first time)'));
-        prompt = buildFullPrompt(files, gitInfo, graph, historyContext);
-      } else {
-        console.log(chalk.cyan('   ✓ Using INCREMENTAL scan'));
-        const previousMemory = await readYaml(getRecallPath('memory.yaml'));
-        prompt = buildIncrementalPrompt(changeInfo, graph, gitInfo, previousMemory, files, historyContext);
-        
-        // Calculate tokens saved
-        const fullPrompt = buildFullPrompt(files, gitInfo, graph, historyContext);
-        const fullTokens = estimateTokens(fullPrompt);
-        tokensUsed = estimateTokens(prompt);
-        tokensSaved = fullTokens - tokensUsed;
-      }
-
-      const tokens = estimateTokens(prompt);
-      console.log(chalk.green(`   ✅ Prompt ready (~${tokens.toLocaleString()} tokens)`));
-      if (tokensSaved > 0) {
-        const percentSaved = Math.round((tokensSaved / (tokensUsed + tokensSaved)) * 100);
-        console.log(chalk.green(`   💰 Tokens saved: ~${tokensSaved.toLocaleString()} (${percentSaved}%)`));
-      }
-
-      // Step 7: Call Gemini
-      console.log(chalk.gray('Step 7/9: Calling Gemini API...'));
-      console.log(chalk.yellow('   ⏳ Analyzing with AI... (10-40 seconds)'));
-      
-      let response;
-      try {
-        response = await callGemini(prompt, apiKey);
-      } catch (error) {
-        console.log(chalk.red(`   ❌ Gemini API error: ${error.message}`));
-        if (error.message.includes('API_KEY_INVALID')) {
-          console.log(chalk.white('   Run: ') + chalk.cyan('memo config --key YOUR_KEY'));
-        }
-        return;
-      }
-
-      // Step 8: Parse YAML
-      console.log(chalk.gray('Step 8/9: Parsing AI response...'));
-      memory = await parseGeminiResponse(response);
-      
-      if (!memory) {
-        console.log(chalk.red('   ❌ Failed to parse response'));
-        return;
-      }
-
-      // Run history validation on the AI response
-      const validationReport = await validateHistoryClaims(response, historyRetriever);
-      memory._historyValidation = validationReport;
-
-      console.log(chalk.green('   ✅ Valid response parsed'));
+    const needsAi = options.force || !hasPreviousScan || changeInfo.hasChanges || headChanged ||
+      previousMemory._meta.model === 'local-only';
+    if (!needsAi) {
+      log(chalk.gray('Step 6/7: Reusing previous AI analysis (nothing changed)'));
+      semantic = semanticFromMemory(previousMemory);
+      scanType = 'cached';
     } else {
-      // No changes, reuse existing memory
-      console.log(chalk.gray('Step 6/9: No changes detected'));
-      console.log(chalk.green('   ✅ Reusing existing memory'));
-      memory = await readYaml(getRecallPath('memory.yaml'));
-      
-      // Skip API steps
-      console.log(chalk.gray('Step 7/9: Skipped (no API call needed)'));
-      console.log(chalk.gray('Step 8/9: Skipped (no parsing needed)'));
+      const apiKey = process.env.GEMINI_API_KEY || await getApiKey();
+      if (!apiKey) {
+        log(chalk.red('❌ Gemini API key not configured.'));
+        log(chalk.white('Run: ') + chalk.cyan('memo config --key YOUR_KEY') + chalk.white('  (or set GEMINI_API_KEY)'));
+        log(chalk.yellow('Or use: ') + chalk.cyan('memo scan --local') + chalk.white(' for local-only mode'));
+        process.exitCode = 1;
+        return null;
+      }
+
+      const incremental = hasPreviousScan && !options.force && previousMemory._meta.model !== 'local-only';
+      const ctx = { files, graph, facts, gitInfo, historyContext, quick, manualTaskState };
+      let prompt;
+      if (incremental) {
+        previousSemantic = semanticFromMemory(previousMemory);
+        prompt = buildIncrementalSemanticPrompt({ ...ctx, previousMemory, changeInfo });
+        tokensUsed = estimateTokens(prompt);
+        tokensSaved = Math.max(0, estimateTokens(buildSemanticPrompt(ctx)) - tokensUsed);
+        scanType = 'incremental';
+      } else {
+        prompt = buildSemanticPrompt(ctx);
+        tokensUsed = estimateTokens(prompt);
+        scanType = 'full';
+      }
+      log(chalk.gray(`Step 6/7: Calling ${model} (${scanType}, ~${tokensUsed.toLocaleString()} tokens)...`));
+      if (tokensSaved > 0) log(chalk.green(`   💰 ~${tokensSaved.toLocaleString()} tokens saved vs a full scan`));
+
+      try {
+        semantic = await requestSemantic(prompt, apiKey, model, log, used);
+      } catch (error) {
+        if (error.code === 'TRUNCATED' && !quick) {
+          log(chalk.yellow('   ⚠️  Response truncated; retrying with a smaller prompt...'));
+          const smaller = incremental
+            ? buildIncrementalSemanticPrompt({ ...ctx, quick: true, previousMemory, changeInfo })
+            : buildSemanticPrompt({ ...ctx, quick: true });
+          try {
+            semantic = await requestSemantic(smaller, apiKey, model, log, used);
+          } catch (e2) {
+            error = e2;
+          }
+        }
+        if (!semantic) {
+          const msg = String(error.message).replace(apiKey, '<key>');
+          log(chalk.red(`   ❌ Gemini error: ${msg}`));
+          if (/API_KEY_INVALID|API key not valid/i.test(msg)) log(chalk.white('   Run: ') + chalk.cyan('memo config --key YOUR_KEY'));
+          if (error.partial) await writeFile(getRecallPath('scan_debug.txt'), error.partial);
+          process.exitCode = 1;
+          return null;
+        }
+      }
+      log(chalk.green('   ✅ AI analysis received'));
     }
   }
 
-  // Enrich memory with graph data
-  memory = enrichMemoryWithGraph(memory, graph);
+  // Step 7: Assemble + verify
+  log(chalk.gray('Step 7/7: Assembling and verifying memory...'));
+  const memory = buildMemory({ facts, graph, semantic, previousSemantic, allFiles: files.all, gitInfo, manualTaskState });
 
-  // Step 9: Save and display
-  console.log(chalk.gray('Step 9/9: Generating summary...\n'));
-  
-  printSummary(memory, {
-    localOnly,
-    firstScan,
-    hasChanges: changeInfo?.hasChanges,
-    tokensUsed,
-    tokensSaved
-  });
-
-  const { confirm } = await inquirer.prompt([{
-    type: 'confirm',
-    name: 'confirm',
-    message: 'Save this memory to .recall/?',
-    default: true
-  }]);
-
-  if (!confirm) {
-    console.log(chalk.yellow('Scan cancelled. Memory not saved.'));
-    return;
+  if (semantic && scanType !== 'cached') {
+    try {
+      const validationReport = await validateHistoryClaims(JSON.stringify(semantic, null, 1), historyRetriever);
+      if (validationReport.checkedClaims > 0) memory._historyValidation = validationReport;
+    } catch { /* advisory only */ }
   }
 
-  // Add metadata
-  const existingMemory = await fileExists(getRecallPath('memory.yaml')) 
-    ? await readYaml(getRecallPath('memory.yaml'))
-    : {};
-  
-  const scanCount = (existingMemory._meta?.scan_count || 0) + 1;
+  const v = memory._verification;
+  log(v.references_checked
+    ? chalk.green(`   ✅ Verified ${v.references_verified}/${v.references_checked} AI references` +
+      (v.references_auto_fixed ? `, auto-fixed ${v.references_auto_fixed}` : '') +
+      (v.claims_removed ? chalk.yellow(`, removed ${v.claims_removed} unverifiable claim(s)`) : ''))
+    : chalk.gray('   – no AI references to verify'));
 
+  const scanCount = (previousMemory?._meta?.scan_count || 0) + 1;
   memory._meta = {
     generated_at: new Date().toISOString(),
     files_scanned: totalFiles,
-    model: localOnly ? 'local-only' : 'gemini-2.5-flash-lite',
+    model: localOnly ? 'local-only' : (scanType === 'cached' ? previousMemory._meta.model : used.model),
     scan_count: scanCount,
-    scan_type: firstScan ? 'full' : (changeInfo?.hasChanges ? 'incremental' : 'cached'),
-    confidence: localOnly ? 'low' : 'high',
-    tokens_used: tokensUsed || 0,
-    tokens_saved: tokensSaved || 0
+    scan_type: scanType,
+    git_head: gitInfo.head || null,
+    tokens_used: scanType === 'cached' || localOnly ? 0 : tokensUsed,
+    tokens_saved: tokensSaved
   };
 
-  // Save files
-  await writeYaml(getRecallPath('memory.yaml'), memory);
-  
-  if (memory.task_state) {
-    await writeYaml(getRecallPath('task_state.yaml'), memory.task_state);
+  if (!options.silent) printSummary(memory, scanType);
+
+  if (options.dryRun) {
+    log(chalk.yellow('\nDry run: nothing written.'));
+    return memory;
   }
 
-  if (memory.decisions && memory.decisions.length > 0) {
-    const decisionsText = memory.decisions.map(d => 
-      `[${new Date().toISOString().split('T')[0]}] Decision: ${d.decision} | Why: ${d.why} | Impact: ${d.impact}`
-    ).join('\n') + '\n';
-    await writeFile(getRecallPath('decisions.log'), decisionsText);
-  }
-
-  // Save file hashes
-  await saveCurrentHashes(graph.fileHashes);
-
-  console.log(chalk.green('\n✅ Memory saved to .recall/'));
-  console.log(chalk.blue('\nNext: ') + chalk.cyan('memo load') + chalk.white(' to generate agent briefing'));
-}
-
-/**
- * Build memory locally without API
- */
-async function buildLocalMemory(files, graph, gitInfo) {
-  // Read project name from package.json if available
-  let projectName = path.basename(process.cwd());
-  try {
-    const pkgPath = path.join(process.cwd(), 'package.json');
-    const pkgData = JSON.parse(fsSync.readFileSync(pkgPath, 'utf8'));
-    if (pkgData.name) projectName = pkgData.name;
-  } catch { /* no package.json */ }
-
-  // Build edge lookup for depends_on
-  const edgeLookup = {};
-  for (const edge of graph.edges) {
-    if (!edgeLookup[edge.from]) edgeLookup[edge.from] = [];
-    edgeLookup[edge.from].push(...(edge.items || []));
-  }
-
-  return {
-    project: {
-      name: projectName,
-      purpose: 'Project scanned locally without AI analysis',
-      type: 'Unknown',
-      stack: detectStack(files),
-      entry_points: detectEntryPoints(files),
-      environment_vars: [],
-      constraints: 'Local scan only - no AI reasoning',
-      non_goals: ''
-    },
-    knowledge_graph: {
-      god_nodes: graph.godNodes,
-      components: graph.nodes.map(node => ({
-        name: path.basename(node.file, path.extname(node.file)),
-        file: node.file,
-        role: 'Detected locally',
-        exports: node.exports,
-        depends_on: edgeLookup[node.id] || [],
-        status: 'unknown'
-      })),
-      data_flow: 'Not analyzed (local scan)',
-      api_endpoints: [],
-      data_models: [],
-      external_services: []
-    },
-    progress: {
-      percent_done: 0,
-      phase: 'unknown',
-      what_works: [],
-      what_is_broken: [],
-      what_is_missing: [],
-      technical_debt: []
-    },
-    task_state: {
-      last_task: '',
-      current_problem: 'Local scan - AI analysis needed for detailed insights',
-      continue_here: {
-        file: '',
-        location: '',
-        instruction: 'Run memo scan without --local flag for AI-powered analysis'
-      },
-      next_steps: ['Run full scan with AI for detailed analysis'],
-      blocked_on: 'nothing',
-      completed_recently: []
-    },
-    decisions: [],
-    handoff_message: 'This memory was generated locally without AI analysis. For detailed insights, run: memo scan'
-  };
-}
-
-/**
- * Build full prompt for first scan
- */
-function buildFullPrompt(files, gitInfo, graph, historyContext) {
-  const graphSummary = buildGraphSummary(graph);
-  return buildGeminiPrompt(files, gitInfo, graphSummary, historyContext);
-}
-
-/**
- * Build incremental prompt for changed files
- */
-function buildIncrementalPrompt(changeInfo, graph, gitInfo, previousMemory, files, historyContext) {
-  const sections = [];
-
-  sections.push(`You are updating an existing project memory based on recent changes.
-
-IMPORTANT: Return ONLY valid YAML with NO markdown fences.
-
-Previous memory context:`);
-
-  sections.push(yaml.dump(previousMemory, { lineWidth: -1 }));
-
-  sections.push(`\n--- CHANGES DETECTED ---\n`);
-  sections.push(`Changed files: ${changeInfo.changed.length}`);
-  sections.push(`Added files: ${changeInfo.added.length}`);
-  sections.push(`Removed files: ${changeInfo.removed.length}\n`);
-
-  if (changeInfo.changed.length > 0) {
-    sections.push('Changed files:');
-    for (const filePath of changeInfo.changed.slice(0, 10)) {
-      const file = files.code.find(f => f.path === filePath);
-      if (file && file.content) {
-        sections.push(`\n=== ${filePath} ===`);
-        sections.push(file.content);
-      }
+  const autoConfirm = options.yes || !process.stdin.isTTY || !process.stdout.isTTY;
+  if (!autoConfirm) {
+    const { confirm } = await inquirer.prompt([{ type: 'confirm', name: 'confirm', message: 'Save this memory to .recall/?', default: true }]);
+    if (!confirm) {
+      log(chalk.yellow('Scan cancelled. Memory not saved.'));
+      return null;
     }
   }
 
-  if (changeInfo.added.length > 0) {
-    sections.push('\nAdded files:');
-    for (const filePath of changeInfo.added.slice(0, 5)) {
-      const file = files.code.find(f => f.path === filePath);
-      if (file && file.content) {
-        sections.push(`\n=== ${filePath} ===`);
-        sections.push(file.content);
-      }
-    }
-  }
-
-  const graphSummary = buildGraphSummary(graph);
-  sections.push('\n--- UPDATED KNOWLEDGE GRAPH ---');
-  sections.push(JSON.stringify(graphSummary, null, 2));
-
-  if (gitInfo.available) {
-    sections.push('\n--- GIT STATUS ---');
-    sections.push(`Branch: ${gitInfo.branch}`);
-    sections.push('Recent commits:');
-    sections.push(gitInfo.log);
-  }
-
-  if (historyContext) {
-    sections.push('\n## Verified prior session history (from local history index — treat as ground truth, do not contradict)');
-    sections.push(historyContext);
-    sections.push('\n## Instructions');
-    sections.push('Only state a decision/fact as settled if it appears above or in the code itself.');
-    sections.push('If you are inferring rather than citing, prefix the line with "[inference]".');
-  }
-
-  sections.push(`\nUpdate the memory YAML to reflect these changes. Keep existing information that's still valid.`);
-
-  return sections.join('\n');
-}
-
-/**
- * Parse Gemini response
- */
-async function parseGeminiResponse(response) {
-  let yamlText = response.trim();
-  
-  // Strip markdown fences (```yaml ... ``` or ``` ... ```)
-  yamlText = yamlText.replace(/^```(?:yaml|yml)?\s*\n/, '').replace(/\n```\s*$/, '');
-
-  // Discard any echoed prompt sections (these are specific markers from our prompt builder)
-  const promptMarkers = ['--- CODE FILES ---', '--- CONFIG FILES ---', '--- DOCUMENTATION ---', '--- GIT INFO ---', '--- KNOWLEDGE GRAPH ---'];
-  for (const marker of promptMarkers) {
-    if (yamlText.includes(marker)) {
-      yamlText = yamlText.split(marker)[0].trim();
-      break;
-    }
-  }
-
-  // Wrap TypeScript-style union types (like 'abc' | 'def') in quotes to prevent YAML parse errors
-  // Only match lines where | is not at the start (YAML block scalar indicator)
-  yamlText = yamlText.replace(/(:\s+)('[^']+(?:'\s*\|\s*'[^']+)+)/g, '$1"$2"');
-  yamlText = yamlText.replace(/(:\s+)(\w[^:\n]+ \| \w[^:\n]+)/g, '$1"$2"');
-
-  // Quote package names starting with @ if they are not already quoted
-  yamlText = yamlText.replace(/(-\s+|:\s+)@([\w/.-]+)/g, "$1'@$2'");
-
-  try {
-    const docs = yaml.loadAll(yamlText);
-    return docs.length > 0 ? docs[0] : null;
-  } catch (error) {
-    // Save raw response for debugging, then try a more aggressive cleanup
-    await writeFile(getRecallPath('scan_debug.txt'), response);
-    console.log(chalk.yellow(`   Parse error: ${error.message}`));
-    console.log(chalk.yellow('   Raw response saved to .recall/scan_debug.txt'));
-    
-    // Second attempt: try stripping everything after a YAML document end marker at start of line
-    try {
-      const docEndMatch = yamlText.match(/^\.\.\.$/m);
-      if (docEndMatch) {
-        yamlText = yamlText.substring(0, docEndMatch.index).trim();
-        const docs = yaml.loadAll(yamlText);
-        return docs.length > 0 ? docs[0] : null;
-      }
-    } catch { /* second attempt also failed */ }
-    
-    return null;
-  }
-}
-
-/**
- * Enrich memory with graph data
- */
-function enrichMemoryWithGraph(memory, graph) {
-  if (!memory.knowledge_graph) {
-    memory.knowledge_graph = {};
-  }
-
-  // Ensure god_nodes from graph are included
-  if (!memory.knowledge_graph.god_nodes || memory.knowledge_graph.god_nodes.length === 0) {
-    memory.knowledge_graph.god_nodes = graph.godNodes;
-  }
-
-  // Add graph metadata
-  memory.knowledge_graph.graph_stats = graph.stats;
-
-  // Build edge lookup for depends_on (both component name and imported symbols)
-  const edgeLookup = {};
-  for (const edge of graph.edges) {
-    if (!edgeLookup[edge.from]) edgeLookup[edge.from] = [];
-    
-    // Add imported symbols (as originally done)
-    if (edge.items && edge.items.length > 0) {
-      edgeLookup[edge.from].push(...edge.items);
-    }
-    
-    // Also add resolved component name if it's a project file
-    let depName = edge.to;
-    if (depName.startsWith('src/') || depName.startsWith('bin/')) {
-      const compName = path.basename(depName, path.extname(depName));
-      if (!edgeLookup[edge.from].includes(compName)) {
-        edgeLookup[edge.from].push(compName);
-      }
-    } else {
-      // It's a third-party package or builtin, add if not already present
-      if (!edgeLookup[edge.from].includes(depName)) {
-        edgeLookup[edge.from].push(depName);
-      }
-    }
-  }
-
-  // Ensure depends_on has unique values
-  for (const from in edgeLookup) {
-    edgeLookup[from] = Array.from(new Set(edgeLookup[from]));
-  }
-
-  // Clean up AI components to prevent hallucinations or parsing corruptions
-  const aiComponents = memory.knowledge_graph.components || [];
-  const mergedComponents = [];
-
-  // Loop through deterministic local graph nodes
-  for (const node of graph.nodes) {
-    const filePath = node.file;
-    const componentName = path.basename(filePath, path.extname(filePath));
-
-    // Find if the AI provided semantic details for this file path
-    const aiComp = aiComponents.find(c => 
-      c.file && c.file.replace(/\\/g, '/').toLowerCase() === filePath.replace(/\\/g, '/').toLowerCase()
-    ) || aiComponents.find(c => 
-      c.name && c.name.toLowerCase() === componentName.toLowerCase()
-    );
-
-    mergedComponents.push({
-      name: componentName,
-      file: filePath,
-      role: aiComp && aiComp.role ? aiComp.role : `Handles ${componentName} functionality within the codebase.`,
-      exports: node.exports || [],
-      depends_on: edgeLookup[filePath] || [],
-      status: aiComp && aiComp.status ? aiComp.status : 'complete'
-    });
-  }
-
-  memory.knowledge_graph.components = mergedComponents;
-
+  await saveMemory(memory, graph, changeInfo, manualTaskState);
+  log(chalk.green('\n✅ Memory saved to .recall/'));
+  log(chalk.blue('Next: ') + chalk.cyan('memo load') + chalk.white(' to generate agent briefing'));
   return memory;
 }
 
-/**
- * Print summary
- */
-function printSummary(memory, options) {
+async function requestSemantic(prompt, apiKey, model, log, used) {
+  const { text, model: actual } = await callGeminiWithFallback(prompt, apiKey, { model, schema: SEMANTIC_SCHEMA, log });
+  used.model = actual;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Some models wrap JSON in fences despite JSON mode
+    const m = text.match(/\{[\s\S]*\}/);
+    if (m) return JSON.parse(m[0]);
+    throw new Error('AI response was not valid JSON');
+  }
+}
+
+async function saveMemory(memory, graph, changeInfo, manualTaskState) {
+  await writeYaml(getRecallPath('memory.yaml'), memory);
+
+  // A developer-recorded task state survives until the developer updates it again
+  if (!manualTaskState) {
+    await writeYaml(getRecallPath('task_state.yaml'), memory.task_state);
+  }
+
+  // decisions.log is append-only: keep manual entries, add new AI decisions once
+  const logPath = getRecallPath('decisions.log');
+  let existing = '';
+  try { existing = await fs.readFile(logPath, 'utf8'); } catch { existing = '# Decision Log\n# Format: [DATE] Decision: <what> | Why: <reason> | Impact: <effect>\n\n'; }
+  const today = new Date().toISOString().split('T')[0];
+  const newLines = (memory.decisions || [])
+    .filter(d => !existing.includes(`Decision: ${d.decision} |`))
+    .map(d => `[${today}] Decision: ${d.decision} | Why: ${d.why} | Impact: ${d.impact}`);
+  if (newLines.length) await writeFile(logPath, existing.replace(/\n*$/, '\n') + newLines.join('\n') + '\n');
+
+  // graph.json without the registry instance (saved separately as symbol_registry.json)
+  const { registry, ...graphData } = graph;
+  await writeFile(getRecallPath('graph.json'), JSON.stringify(graphData, null, 2));
+  await saveCurrentHashes(changeInfo.currentHashes);
+}
+
+function printSummary(memory, scanType) {
   const proj = memory.project || {};
   const progress = memory.progress || {};
   const task = memory.task_state || {};
   const kg = memory.knowledge_graph || {};
 
-  console.log(chalk.bold.blue(`📦 ${proj.name || 'Project'}`));
-  console.log(chalk.white(proj.purpose || 'No purpose specified'));
-  console.log(chalk.gray(`Stack: ${proj.stack || 'Unknown'}`));
   console.log('');
-
-  console.log(chalk.bold(`Progress: ${progress.percent_done || 0}% — ${progress.phase || 'unknown'}`));
+  console.log(chalk.bold.blue(`📦 ${proj.name || 'Project'}`) + chalk.gray(` (${proj.type || 'unknown'})`));
+  if (proj.purpose) console.log(chalk.white(proj.purpose));
+  console.log(chalk.gray(`Stack: ${(proj.stack || []).join(', ') || 'Unknown'}`));
+  if (proj.entry_points?.length) console.log(chalk.gray(`Entry: ${proj.entry_points.join(', ')}`));
   console.log('');
-
-  if (kg.god_nodes && kg.god_nodes.length > 0) {
-    console.log(chalk.bold('★ God Nodes (Critical Components):'));
-    kg.god_nodes.forEach(node => {
-      console.log(chalk.yellow(`  ${node.name}`) + chalk.gray(` — ${node.file}`));
-    });
+  if (progress.percent_done != null) {
+    console.log(chalk.bold(`Progress: ${progress.percent_done}% — ${progress.phase || 'unknown'}`));
     console.log('');
   }
-
-  if (progress.what_works && progress.what_works.length > 0) {
-    console.log(chalk.green('✅ What works:'));
-    progress.what_works.slice(0, 3).forEach(item => console.log(`  - ${item}`));
+  if (kg.god_nodes?.length) {
+    console.log(chalk.bold('★ Most connected files:'));
+    kg.god_nodes.forEach(n => console.log(chalk.yellow(`  ${n.file}`) + chalk.gray(` — ${n.why_critical}`)));
     console.log('');
   }
-
-  if (progress.what_is_broken && progress.what_is_broken.length > 0) {
+  if (progress.what_is_broken?.length) {
     console.log(chalk.red('❌ What\'s broken:'));
     progress.what_is_broken.slice(0, 3).forEach(item => console.log(`  - ${item}`));
     console.log('');
   }
-
-  if (task.continue_here && task.continue_here.file) {
+  if (task.continue_here?.file) {
     console.log(chalk.bold.cyan('▶ Continue at:'));
-    console.log(chalk.white(`  File: ${task.continue_here.file}`));
-    console.log(chalk.white(`  Location: ${task.continue_here.location}`));
-    console.log(chalk.white(`  Do: ${task.continue_here.instruction}`));
+    console.log(chalk.white(`  ${task.continue_here.file}${task.continue_here.location ? ` → ${task.continue_here.location}` : ''}`));
+    if (task.continue_here.instruction) console.log(chalk.white(`  ${task.continue_here.instruction}`));
     console.log('');
   }
-
-  // Print scan info
   console.log(chalk.gray('─'.repeat(60)));
-  console.log(chalk.bold('Scan Info:'));
-  console.log(chalk.white(`  Mode: ${options.localOnly ? 'LOCAL-ONLY' : 'HYBRID (AI-powered)'}`));
-  console.log(chalk.white(`  Type: ${options.firstScan ? 'FULL' : (options.hasChanges ? 'INCREMENTAL' : 'CACHED')}`));
-  if (options.tokensUsed > 0) {
-    console.log(chalk.white(`  Tokens used: ~${options.tokensUsed.toLocaleString()}`));
-  }
-  if (options.tokensSaved > 0) {
-    const percent = Math.round((options.tokensSaved / (options.tokensUsed + options.tokensSaved)) * 100);
-    console.log(chalk.green(`  Tokens saved: ~${options.tokensSaved.toLocaleString()} (${percent}%)`));
-  }
+  console.log(chalk.white(`Scan type: ${scanType.toUpperCase()}  |  Model: ${memory._meta?.model}`));
 }
 
-/**
- * Detect stack from files
- */
-function detectStack(files) {
-  const stack = new Set();
-  
-  if (files.config.some(f => f.path === 'package.json')) stack.add('Node.js');
-  if (files.code.some(f => f.path.endsWith('.ts') || f.path.endsWith('.tsx'))) stack.add('TypeScript');
-  if (files.code.some(f => f.path.endsWith('.jsx') || f.path.endsWith('.tsx'))) stack.add('React');
-  if (files.config.some(f => f.path === 'requirements.txt')) stack.add('Python');
-  if (files.config.some(f => f.path === 'Cargo.toml')) stack.add('Rust');
-  if (files.config.some(f => f.path === 'go.mod')) stack.add('Go');
-  
-  return Array.from(stack).join(', ') || 'Unknown';
-}
-
-/**
- * Detect entry points
- */
-function detectEntryPoints(files) {
-  const entryPoints = [];
-  const entryNames = ['index', 'main', 'app', 'server', 'cli', 'memo'];
-  
-  // Check package.json bin field
-  try {
-    const pkgPath = path.join(process.cwd(), 'package.json');
-    const pkgData = JSON.parse(fsSync.readFileSync(pkgPath, 'utf8'));
-    if (pkgData.bin) {
-      const binEntries = typeof pkgData.bin === 'string' ? [pkgData.bin] : Object.values(pkgData.bin);
-      for (const entry of binEntries) {
-        const normalized = entry.replace(/^\.\//, '');
-        if (!entryPoints.includes(normalized)) entryPoints.push(normalized);
-      }
-    }
-    if (pkgData.main && !entryPoints.includes(pkgData.main.replace(/^\.\//, ''))) {
-      entryPoints.push(pkgData.main.replace(/^\.\//, ''));
-    }
-  } catch { /* no package.json or no bin field */ }
-
-  // Check code files for common entry point names
-  for (const file of files.code) {
-    const basename = path.basename(file.path, path.extname(file.path));
-    if (entryNames.includes(basename.toLowerCase())) {
-      const normalizedPath = file.path.replace(/\\/g, '/');
-      const isDuplicate = entryPoints.some(ep => ep.replace(/\\/g, '/') === normalizedPath);
-      if (!isDuplicate) entryPoints.push(file.path);
-    }
-  }
-  
-  return entryPoints.join(', ') || 'Unknown';
-}
