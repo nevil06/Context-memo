@@ -19,15 +19,15 @@ console.log('=== Recall Accuracy Test ===\n');
 
 // Load recall memory
 async function loadRecallMemory() {
-  const memoryPath = path.join(__dirname, '.recall', 'memory.yaml');
+  const memoryPath = path.join(process.cwd(), '.recall', 'memory.yaml');
   const content = await fs.readFile(memoryPath, 'utf8');
   return yaml.load(content);
 }
 
 // Scan actual codebase
 async function scanActualCodebase() {
-  const srcDir = path.join(__dirname, 'src');
-  const binDir = path.join(__dirname, 'bin');
+  const srcDir = path.join(process.cwd(), 'src');
+  const binDir = path.join(process.cwd(), 'bin');
   
   const files = {
     commands: [],
@@ -117,7 +117,7 @@ async function compareRecallVsActual() {
     recallFiles.add(filePath);
     
     // Check if file exists
-    const fullPath = path.join(__dirname, filePath);
+    const fullPath = path.join(process.cwd(), filePath);
     try {
       await fs.access(fullPath);
       results.matched++;
@@ -240,13 +240,13 @@ async function calculateTokenSavings() {
     }
   }
 
-  await countChars(path.join(__dirname, 'src'));
-  await countChars(path.join(__dirname, 'bin'));
+  await countChars(path.join(process.cwd(), 'src'));
+  await countChars(path.join(process.cwd(), 'bin'));
 
   const codebaseTokens = Math.ceil(totalChars / 4);
 
   // Count recall memory tokens
-  const memoryPath = path.join(__dirname, '.recall', 'memory.yaml');
+  const memoryPath = path.join(process.cwd(), '.recall', 'memory.yaml');
   const memoryContent = await fs.readFile(memoryPath, 'utf8');
   const memoryTokens = Math.ceil(memoryContent.length / 4);
 

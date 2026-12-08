@@ -3,8 +3,9 @@ import inquirer from 'inquirer';
 import fs from 'fs/promises';
 import { scanProject, getGitInfo } from '../utils/scanner.js';
 import { buildSemanticPrompt, buildIncrementalSemanticPrompt, SEMANTIC_SCHEMA } from '../utils/prompt.js';
-import { callGeminiWithFallback, estimateTokens, DEFAULT_MODEL } from '../utils/gemini.js';
-import { getApiKey, getHistoryConfig, getModel } from './config.js';
+import { callLLMJson, estimateTokens } from '../ai/llm.js';
+import { resolveAiConfig, getHistoryConfig } from './config.js';
+import { factCheckMemory } from '../verification/aiFactCheck.js';
 import { ensureRecallDir, writeYaml, writeFile, getRecallPath, readYaml, fileExists } from '../utils/fileUtils.js';
 import { buildKnowledgeGraphV2 as buildKnowledgeGraph, detectChangedFilesV2 as detectChangedFiles } from '../utils/graphBuilderV2.js';
 import { loadPreviousHashes, saveCurrentHashes } from '../utils/hashStore.js';
@@ -112,8 +113,17 @@ export default async function scanCommand(options = {}) {
   let scanType;
   let tokensUsed = 0;
   let tokensSaved = 0;
-  const model = options.model || await getModel() || DEFAULT_MODEL;
-  const used = { model };
+  let ai = null;
+  if (!localOnly) {
+    try {
+      ai = await resolveAiConfig({ provider: options.provider, model: options.model, baseUrl: options.baseUrl });
+    } catch (error) {
+      log(chalk.red(`❌ ${error.message}`));
+      process.exitCode = 1;
+      return null;
+    }
+  }
+  const used = { model: ai?.model, provider: ai?.provider };
 
   if (localOnly) {
     log(chalk.gray('Step 6/7: Local-only mode (no API call)'));
@@ -126,11 +136,18 @@ export default async function scanCommand(options = {}) {
       semantic = semanticFromMemory(previousMemory);
       scanType = 'cached';
     } else {
-      const apiKey = process.env.GEMINI_API_KEY || await getApiKey();
-      if (!apiKey) {
-        log(chalk.red('❌ Gemini API key not configured.'));
-        log(chalk.white('Run: ') + chalk.cyan('memo config --key YOUR_KEY') + chalk.white('  (or set GEMINI_API_KEY)'));
+      if (!ai.apiKey && !ai.keyOptional) {
+        log(chalk.red(`❌ No API key configured for ${ai.label}.`));
+        log(chalk.white('Run: ') + chalk.cyan(`memo config --provider ${ai.provider} --key YOUR_KEY`) +
+          (ai.envKeys.length ? chalk.white(`  (or set ${ai.envKeys[0]})`) : ''));
+        if (ai.keyUrl) log(chalk.gray(`Get a key: ${ai.keyUrl}`));
         log(chalk.yellow('Or use: ') + chalk.cyan('memo scan --local') + chalk.white(' for local-only mode'));
+        process.exitCode = 1;
+        return null;
+      }
+      if (!ai.model) {
+        log(chalk.red(`❌ No model set for ${ai.label}.`));
+        log(chalk.white('Run: ') + chalk.cyan(`memo config --provider ${ai.provider} --model <model>`) + chalk.white('  (or pass --model)'));
         process.exitCode = 1;
         return null;
       }
@@ -149,11 +166,11 @@ export default async function scanCommand(options = {}) {
         tokensUsed = estimateTokens(prompt);
         scanType = 'full';
       }
-      log(chalk.gray(`Step 6/7: Calling ${model} (${scanType}, ~${tokensUsed.toLocaleString()} tokens)...`));
+      log(chalk.gray(`Step 6/7: Calling ${ai.label} ${ai.model} (${scanType}, ~${tokensUsed.toLocaleString()} tokens)...`));
       if (tokensSaved > 0) log(chalk.green(`   💰 ~${tokensSaved.toLocaleString()} tokens saved vs a full scan`));
 
       try {
-        semantic = await requestSemantic(prompt, apiKey, model, log, used);
+        semantic = await requestSemantic(prompt, ai, log, used);
       } catch (error) {
         if (error.code === 'TRUNCATED' && !quick) {
           log(chalk.yellow('   ⚠️  Response truncated; retrying with a smaller prompt...'));
@@ -161,15 +178,17 @@ export default async function scanCommand(options = {}) {
             ? buildIncrementalSemanticPrompt({ ...ctx, quick: true, previousMemory, changeInfo })
             : buildSemanticPrompt({ ...ctx, quick: true });
           try {
-            semantic = await requestSemantic(smaller, apiKey, model, log, used);
+            semantic = await requestSemantic(smaller, ai, log, used);
           } catch (e2) {
             error = e2;
           }
         }
         if (!semantic) {
-          const msg = String(error.message).replace(apiKey, '<key>');
-          log(chalk.red(`   ❌ Gemini error: ${msg}`));
-          if (/API_KEY_INVALID|API key not valid/i.test(msg)) log(chalk.white('   Run: ') + chalk.cyan('memo config --key YOUR_KEY'));
+          const msg = ai.apiKey ? String(error.message).split(ai.apiKey).join('<key>') : String(error.message);
+          log(chalk.red(`   ❌ ${ai.label} error: ${msg}`));
+          if (error.code === 'AUTH' || /API_KEY_INVALID|API key not valid|invalid x-api-key|Incorrect API key/i.test(msg)) {
+            log(chalk.white('   Run: ') + chalk.cyan(`memo config --provider ${ai.provider} --key YOUR_KEY`));
+          }
           if (error.partial) await writeFile(getRecallPath('scan_debug.txt'), error.partial);
           process.exitCode = 1;
           return null;
@@ -181,7 +200,29 @@ export default async function scanCommand(options = {}) {
 
   // Step 7: Assemble + verify
   log(chalk.gray('Step 7/7: Assembling and verifying memory...'));
-  const memory = buildMemory({ facts, graph, semantic, previousSemantic, allFiles: files.all, gitInfo, manualTaskState });
+  const memory = buildMemory({ facts, graph, semantic, previousSemantic, allFiles: files.all, gitInfo, manualTaskState, files });
+
+  // AI fact-check: statements that only use real names but say something false
+  if (semantic && scanType !== 'cached' && options.factCheck !== false) {
+    log(chalk.gray('   Fact-checking AI statements against the code...'));
+    try {
+      const fc = await factCheckMemory(memory, { files, graph, facts, gitInfo, quick }, { ...ai, model: used.model, log });
+      memory._verification.fact_check = {
+        statements_checked: fc.checked, supported: fc.supported, not_a_claim: fc.not_a_claim,
+        removed: fc.removed.length, no_verdict: fc.no_verdict, model: fc.model, removed_claims: fc.removed.slice(0, 50)
+      };
+      memory._verification.claims_removed += fc.removed.length;
+      log(fc.removed.length
+        ? chalk.yellow(`   ✅ Fact-check: ${fc.supported} supported, removed ${fc.removed.length} unsupported/contradicted statement(s)`)
+        : chalk.green(`   ✅ Fact-check: all ${fc.checked - fc.no_verdict} checked statements supported`));
+    } catch (error) {
+      memory._verification.fact_check = { skipped: true, reason: String(error.message).slice(0, 200) };
+      log(chalk.yellow(`   ⚠️  Fact-check skipped (${String(error.message).split('\n')[0].slice(0, 120)}); deterministic verification still applied`));
+    }
+  } else if (semantic && scanType === 'cached') {
+    const prevFc = previousMemory?._verification?.fact_check;
+    if (prevFc) memory._verification.fact_check = prevFc;
+  }
 
   if (semantic && scanType !== 'cached') {
     try {
@@ -202,6 +243,7 @@ export default async function scanCommand(options = {}) {
     generated_at: new Date().toISOString(),
     files_scanned: totalFiles,
     model: localOnly ? 'local-only' : (scanType === 'cached' ? previousMemory._meta.model : used.model),
+    provider: localOnly ? null : (scanType === 'cached' ? (previousMemory._meta.provider || 'gemini') : used.provider),
     scan_count: scanCount,
     scan_type: scanType,
     git_head: gitInfo.head || null,
@@ -231,17 +273,13 @@ export default async function scanCommand(options = {}) {
   return memory;
 }
 
-async function requestSemantic(prompt, apiKey, model, log, used) {
-  const { text, model: actual } = await callGeminiWithFallback(prompt, apiKey, { model, schema: SEMANTIC_SCHEMA, log });
-  used.model = actual;
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Some models wrap JSON in fences despite JSON mode
-    const m = text.match(/\{[\s\S]*\}/);
-    if (m) return JSON.parse(m[0]);
-    throw new Error('AI response was not valid JSON');
-  }
+async function requestSemantic(prompt, ai, log, used) {
+  const { data, model, provider } = await callLLMJson(prompt, {
+    provider: ai.provider, model: ai.model, apiKey: ai.apiKey, baseUrl: ai.baseUrl, schema: SEMANTIC_SCHEMA, log
+  });
+  used.model = model;
+  used.provider = provider;
+  return data;
 }
 
 async function saveMemory(memory, graph, changeInfo, manualTaskState) {

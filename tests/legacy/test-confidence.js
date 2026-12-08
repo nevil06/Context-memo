@@ -7,15 +7,15 @@ import {
   calculateGenerationConfidence,
   generateConfidenceReport,
   createConfidenceTracker
-} from './src/scoring/confidenceScorer.js';
+} from '../../src/scoring/confidenceScorer.js';
 import { 
   aggregateMetrics,
   generateMetricsReport
-} from './src/scoring/metrics.js';
-import { createGraphEngine } from './src/graph/graphEngine.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
-import { createWorkingMemory } from './src/memory/workingMemory.js';
-import { createChecksumEngine } from './src/checksum/checksumEngine.js';
+} from '../../src/scoring/metrics.js';
+import { createGraphEngine } from '../../src/graph/graphEngine.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
+import { createWorkingMemory } from '../../src/memory/workingMemory.js';
+import { createChecksumEngine } from '../../src/checksum/checksumEngine.js';
 import { readFile } from 'fs/promises';
 
 async function testConfidence() {

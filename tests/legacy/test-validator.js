@@ -2,9 +2,9 @@
  * Test Validation Engine
  */
 
-import { validateCode } from './src/validation/validator.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
-import { parseFile } from './src/parsers/astParser.js';
+import { validateCode } from '../../src/validation/validator.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
+import { parseFile } from '../../src/parsers/astParser.js';
 import fs from 'fs/promises';
 
 async function testValidator() {

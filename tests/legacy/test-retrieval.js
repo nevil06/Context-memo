@@ -4,12 +4,12 @@
  * Test Hybrid Retrieval Engine
  */
 
-import { SymbolRegistry } from './src/registry/symbolRegistry.js';
-import { GraphEngine } from './src/graph/graphEngine.js';
-import { WorkingMemory } from './src/memory/workingMemory.js';
-import { HybridRetriever } from './src/retrieval/hybridRetriever.js';
-import { ASTRetriever } from './src/retrieval/astRetriever.js';
-import { GraphRetriever } from './src/retrieval/graphRetriever.js';
+import { SymbolRegistry } from '../../src/registry/symbolRegistry.js';
+import { GraphEngine } from '../../src/graph/graphEngine.js';
+import { WorkingMemory } from '../../src/memory/workingMemory.js';
+import { HybridRetriever } from '../../src/retrieval/hybridRetriever.js';
+import { ASTRetriever } from '../../src/retrieval/astRetriever.js';
+import { GraphRetriever } from '../../src/retrieval/graphRetriever.js';
 
 console.log('=== Hybrid Retrieval Engine Test ===\n');
 

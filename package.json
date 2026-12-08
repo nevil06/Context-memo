@@ -1,12 +1,14 @@
 {
   "name": "context-memo",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Hybrid AI memory layer: Local knowledge graph + AI-powered reasoning for persistent context",
   "bin": {
     "memo": "./bin/memo.js"
   },
   "type": "module",
   "scripts": {
+    "test": "node --test --test-concurrency=4 \"tests/*.test.js\"",
+    "test:unit": "node --test tests/llm.test.js tests/config.test.js tests/verifier.test.js",
     "eval": "node eval/run-eval.js --local",
     "eval:ai": "node eval/run-eval.js --local --ai --judge --self"
   },
@@ -27,13 +29,14 @@
   "homepage": "https://github.com/nevil06/Context-memo#readme",
   "author": "Nevil",
   "dependencies": {
-    "commander": "^11.0.0",
-    "js-yaml": "^4.1.0",
-    "clipboardy": "^4.0.0",
-    "chalk": "^5.3.0",
-    "inquirer": "^9.2.0",
+    "@anthropic-ai/sdk": "^1.18.0",
     "@babel/parser": "^7.23.0",
-    "@babel/traverse": "^7.23.0"
+    "@babel/traverse": "^7.23.0",
+    "chalk": "^5.3.0",
+    "clipboardy": "^4.0.0",
+    "commander": "^11.0.0",
+    "inquirer": "^9.2.0",
+    "js-yaml": "^4.1.0"
   },
   "keywords": [
     "ai",

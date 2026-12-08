@@ -1,454 +1,565 @@
 project:
   name: context-memo
-  purpose: |
-    Provides a persistent memory layer for AI coding agents by generating and managing a knowledge graph and task state. It aims to solve the problem of AI agents losing context when switching sessions or accounts.
-  type: CLI
+  purpose: 'Hybrid AI memory layer: Local knowledge graph + AI-powered reasoning for persistent context'
+  type: unknown
+  languages:
+    - language: JavaScript
+      files: 105
+    - language: Shell
+      files: 2
   stack:
-    - Node.js
     - JavaScript
+    - Node.js (>=18.0.0)
+    - Anthropic SDK
+    - Babel parser
     - Commander.js
-    - js-yaml
-    - chalk
-    - inquirer
-    - clipboardy
-    - '@babel/parser'
-    - '@babel/traverse'
-  entry_points: bin/memo.js
-  environment_vars: []
-  constraints: Free Gemini API key required.
+  entry_points:
+    - bin/memo.js
+    - eval/run-eval.js
+  environment_vars:
+    - name: DEEPSEEK_API_KEY
+      used_in:
+        - tests/config.test.js
+    - name: MEMO_BASE_URL
+      used_in:
+        - src/commands/config.js
+    - name: MEMO_HOME
+      used_in:
+        - src/commands/config.js
+        - tests/config.test.js
+    - name: MEMO_MODEL
+      used_in:
+        - src/commands/config.js
+    - name: MEMO_PROVIDER
+      used_in:
+        - src/commands/config.js
+        - tests/config.test.js
+    - name: MEMO_RETRY_BASE_MS
+      used_in:
+        - src/ai/llm.js
+        - tests/llm.test.js
+  scripts:
+    test: node --test --test-concurrency=4 "tests/*.test.js"
+    test:unit: node --test tests/llm.test.js tests/config.test.js tests/verifier.test.js
+    eval: node eval/run-eval.js --local
+    eval:ai: node eval/run-eval.js --local --ai --judge --self
+  dependencies:
+    runtime:
+      - '@anthropic-ai/sdk'
+      - '@babel/parser'
+      - '@babel/traverse'
+      - chalk
+      - clipboardy
+      - commander
+      - inquirer
+      - js-yaml
+    dev: []
+  constraints: ''
+  non_goals: ''
 knowledge_graph:
   god_nodes:
-    - name: memo
-      why_critical: The main CLI entry point, imports 14 dependencies and orchestrates command execution.
-      file: bin\memo.js
-      connections: 14
-    - name: scan
-      why_critical: Imports 16 dependencies, including core utilities and Gemini API interaction, central to project scanning.
-      file: src\commands\scan.js
+    - name: symbolRegistry
+      file: src/registry/symbolRegistry.js
+      connections: 19
+      incoming: 18
+      outgoing: 1
+      why_critical: imported by 18 project files (src/commands/health.js, src/commands/timeline.js, src/commands/trust.js, src/commands/validate.js, +14 more); imports 1 project file
+    - name: fileUtils
+      file: src/utils/fileUtils.js
       connections: 16
-    - name: test-history-grounding
-      why_critical: Imports 10 dependencies, including core retrieval and validation modules, critical for testing history integration.
-      file: test-history-grounding.js
-      connections: 10
-    - name: health
-      why_critical: Imports 8 dependencies, including dashboard and formatting utilities, for repository health analysis.
-      file: src\commands\health.js
-      connections: 8
-    - name: timeline
-      why_critical: Imports 7 dependencies, including timeline formatting and editing utilities, for managing code change history.
-      file: src\commands\timeline.js
-      connections: 7
-  components:
-    - name: init
-      file: src\commands\init.js
-      role: Initializes the .recall/ directory and creates necessary template files for memory management.
-      exports:
-        - initCommand
-      depends_on:
-        - chalk
-        - inquirer
-        - ensureRecallDir
-        - createRecallDir
-        - writeYaml
-        - writeFile
-        - getRecallPath
-        - fileUtils
-      status: complete
+      incoming: 16
+      outgoing: 0
+      why_critical: imported by 16 project files (src/checksum/checksumEngine.js, src/commands/health.js, src/commands/init.js, src/commands/load.js, +12 more)
+    - name: scan
+      file: src/commands/scan.js
+      connections: 16
+      incoming: 2
+      outgoing: 14
+      why_critical: imported by 2 project files (bin/memo.js, src/commands/watch.js); imports 14 project files
+    - name: graphEngine
+      file: src/graph/graphEngine.js
+      connections: 15
+      incoming: 15
+      outgoing: 0
+      why_critical: imported by 15 project files (src/commands/health.js, src/commands/timeline.js, src/commands/trust.js, tests/legacy/test-checksum.js, +11 more)
     - name: memo
-      file: bin\memo.js
-      role: The main command-line interface entry point for the context-memo tool.
+      file: bin/memo.js
+      connections: 13
+      incoming: 0
+      outgoing: 13
+      why_critical: imports 13 project files
+  data_flow: ''
+  api_endpoints: []
+  data_models: []
+  external_services: []
+  graph_stats:
+    files: 107
+    parsed_files: 105
+    internal_connections: 188
+    external_packages: 8
+    unresolved_imports: 0
+  components:
+    - name: memo
+      file: bin/memo.js
+      language: javascript
       exports: []
       depends_on:
-        - Command
+        - src/commands/config.js
+        - src/commands/health.js
+        - src/commands/init.js
+        - src/commands/install.js
+        - src/commands/load.js
+        - src/commands/local.js
+        - src/commands/scan.js
+        - src/commands/status.js
+        - src/commands/timeline.js
+        - src/commands/trust.js
+        - src/commands/update.js
+        - src/commands/validate.js
+        - src/commands/watch.js
+      packages:
         - commander
-        - initCommand
-        - init
-        - scanCommand
-        - scan
-        - updateCommand
-        - update
-        - loadCommand
-        - load
-        - statusCommand
-        - status
-        - installCommand
-        - install
-        - configCommand
-        - config
-        - watchCommand
-        - watch
-        - validateCommand
-        - validate
-        - executeHealthCommand
-        - health
-        - executeTrustCommand
-        - trust
-        - executeTimelineCommand
-        - timeline
-        - executeLocalCommand
-        - local
-        - readFileSync
-        - fs
-        - fileURLToPath
-        - url
-        - dirname
-        - join
-        - path
-      status: complete
+    - name: cjs-cli
+      file: eval/fixtures/cjs-cli.js
+      language: javascript
+      exports:
+        - files
+        - git
+        - expected
+    - name: go-service
+      file: eval/fixtures/go-service.js
+      language: javascript
+      exports:
+        - files
+        - git
+        - expected
+    - name: monorepo-ws
+      file: eval/fixtures/monorepo-ws.js
+      language: javascript
+      exports:
+        - files
+        - git
+        - expected
+    - name: node-api-esm
+      file: eval/fixtures/node-api-esm.js
+      language: javascript
+      exports:
+        - files
+        - git
+        - next
+        - expected
+    - name: python-flask
+      file: eval/fixtures/python-flask.js
+      language: javascript
+      exports:
+        - files
+        - git
+        - next
+        - expected
+    - name: ts-react-app
+      file: eval/fixtures/ts-react-app.js
+      language: javascript
+      exports:
+        - files
+        - git
+        - expected
+    - name: grader
+      file: eval/grader.js
+      language: javascript
+      exports:
+        - gradeMemory
+        - summarize
+      imported_by:
+        - eval/run-eval.js
+        - tests/e2e-scan.test.js
+    - name: judge
+      file: eval/judge.js
+      language: javascript
+      exports:
+        - judgeStatements
+      depends_on:
+        - src/ai/llm.js
+      imported_by:
+        - eval/run-eval.js
+    - name: run-eval
+      file: eval/run-eval.js
+      language: javascript
+      exports: []
+      depends_on:
+        - eval/grader.js
+        - eval/judge.js
+      packages:
+        - js-yaml
+    - name: setup-auto-scan
+      file: setup-auto-scan.sh
+      language: shell
     - name: coder
-      file: src\agents\coder.js
-      role: Generates code modifications based on the execution plan and retrieved context.
+      file: src/agents/coder.js
+      language: javascript
       exports:
         - CoderAgent
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/agents/orchestrator.js
     - name: orchestrator
-      file: src\agents\orchestrator.js
-      role: Coordinates the execution of the multi-agent pipeline, managing task flow and delegation.
+      file: src/agents/orchestrator.js
+      language: javascript
       exports:
         - Orchestrator
         - createOrchestrator
       depends_on:
-        - PlannerAgent
-        - planner
-        - RetrieverAgent
-        - retriever
-        - CoderAgent
-        - coder
-        - ValidatorAgent
-        - validator
-      status: complete
+        - src/agents/coder.js
+        - src/agents/planner.js
+        - src/agents/retriever.js
+        - src/agents/validator.js
+      imported_by:
+        - tests/legacy/test-orchestrator.js
     - name: planner
-      file: src\agents\planner.js
-      role: Creates execution plans for tasks by analyzing intent and identifying affected files and dependencies.
+      file: src/agents/planner.js
+      language: javascript
       exports:
         - PlannerAgent
       depends_on:
-        - HistoryRetriever
-        - historyRetriever
-      status: complete
+        - src/retrieval/historyRetriever.js
+      imported_by:
+        - src/agents/orchestrator.js
     - name: retriever
-      file: src\agents\retriever.js
-      role: Retrieves relevant context for the AI agents using a hybrid approach combining AST, graph, and semantic search.
+      file: src/agents/retriever.js
+      language: javascript
       exports:
         - RetrieverAgent
       depends_on:
-        - HistoryRetriever
-        - historyRetriever
-      status: complete
+        - src/memory/relevanceRanker.js
+        - src/retrieval/historyRetriever.js
+      imported_by:
+        - src/agents/orchestrator.js
     - name: validator
-      file: src\agents\validator.js
-      role: Validates generated code independently against various criteria before applying changes.
+      file: src/agents/validator.js
+      language: javascript
       exports:
         - ValidatorAgent
       depends_on:
-        - validateCode
-        - validator
-      status: complete
+        - src/validation/validator.js
+      imported_by:
+        - src/agents/orchestrator.js
+    - name: llm
+      file: src/ai/llm.js
+      language: javascript
+      exports:
+        - PROVIDERS
+        - PROVIDER_NAMES
+        - DEFAULT_PROVIDER
+        - providerForModel
+        - toJsonSchema
+        - coerceToSchema
+        - parseJsonLoose
+        - callModel
+        - callLLM
+        - callLLMJson
+        - estimateTokens
+      packages:
+        - '@anthropic-ai/sdk'
+      imported_by:
+        - eval/judge.js
+        - src/commands/config.js
+        - src/commands/scan.js
+        - src/utils/gemini.js
+        - src/verification/aiFactCheck.js
+        - tests/llm.test.js
+    - name: importResolver
+      file: src/analysis/importResolver.js
+      language: javascript
+      exports:
+        - ImportResolver
+      imported_by:
+        - src/utils/graphBuilderV2.js
+    - name: memoryBuilder
+      file: src/analysis/memoryBuilder.js
+      language: javascript
+      exports:
+        - corpusFromFiles
+        - semanticFromMemory
+        - buildMemory
+      depends_on:
+        - src/utils/prompt.js
+        - src/verification/memoryVerifier.js
+      imported_by:
+        - src/commands/scan.js
+        - tests/verifier.test.js
+    - name: projectFacts
+      file: src/analysis/projectFacts.js
+      language: javascript
+      exports:
+        - detectStubs
+        - computeProjectFacts
+      imported_by:
+        - src/commands/scan.js
+        - tests/verifier.test.js
     - name: checksumEngine
-      file: src\checksum\checksumEngine.js
-      role: Manages multi-level checksums for fast invalidation and staleness detection of cached data.
+      file: src/checksum/checksumEngine.js
+      language: javascript
       exports:
         - ChecksumEngine
         - createChecksumEngine
       depends_on:
-        - crypto
-        - fs
-        - fs/promises
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+        - src/utils/fileUtils.js
+      imported_by:
+        - src/commands/health.js
+        - src/commands/scan.js
+        - tests/legacy/test-checksum.js
+        - tests/legacy/test-confidence.js
+        - tests/legacy/test-health-dashboard.js
     - name: invalidation
-      file: src\checksum\invalidation.js
-      role: Implements smart cache invalidation strategies based on checksum changes.
+      file: src/checksum/invalidation.js
+      language: javascript
       exports:
         - InvalidationStrategy
         - createInvalidationStrategy
         - CacheManager
         - createCacheManager
-      depends_on:
-        - fsSync
-        - fs
-        - path
-      status: complete
+      imported_by:
+        - src/commands/scan.js
+        - tests/legacy/test-checksum.js
+        - tests/legacy/test-history-grounding.js
     - name: config
-      file: src\commands\config.js
-      role: Manages configuration settings, including the Gemini API key and history preferences.
+      file: src/commands/config.js
+      language: javascript
       exports:
-        - configCommand
+        - readConfig
+        - resolveAiConfig
         - getApiKey
+        - getModel
         - getHistoryConfig
+      default_export: configCommand
       depends_on:
-        - fs
-        - fs/promises
-        - path
-        - os
+        - src/ai/llm.js
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - bin/memo.js
+        - src/commands/scan.js
+        - tests/config.test.js
     - name: health
-      file: src\commands\health.js
-      role: Analyzes and reports on the overall health of the repository, identifying potential issues.
+      file: src/commands/health.js
+      language: javascript
       exports:
         - executeHealthCommand
         - getHealthScore
         - isHealthy
       depends_on:
-        - HealthDashboard
-        - healthDashboard
-        - formatHealthReport
-        - formatHealthSummary
-        - dashboardFormatter
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-        - ChecksumEngine
-        - checksumEngine
-        - getRecallPath
-        - fileExists
-        - fileUtils
-        - fs
-        - fs/promises
+        - src/checksum/checksumEngine.js
+        - src/dashboard/dashboardFormatter.js
+        - src/dashboard/healthDashboard.js
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/utils/fileUtils.js
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - bin/memo.js
+    - name: init
+      file: src/commands/init.js
+      language: javascript
+      exports: []
+      default_export: initCommand
+      depends_on:
+        - src/utils/fileUtils.js
+      packages:
+        - chalk
+        - inquirer
+      imported_by:
+        - bin/memo.js
     - name: install
-      file: src\commands\install.js
-      role: Installs agent-specific integration files to enable automatic memory loading.
-      exports:
-        - installCommand
-      depends_on:
-        - fs
-        - fs/promises
-        - path
+      file: src/commands/install.js
+      language: javascript
+      exports: []
+      default_export: installCommand
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: load
-      file: src\commands\load.js
-      role: Loads and formats the project memory into a briefing for AI agents, copying it to the clipboard.
-      exports:
-        - loadCommand
+      file: src/commands/load.js
+      language: javascript
+      exports: []
+      default_export: loadCommand
       depends_on:
+        - src/utils/assembler.js
+        - src/utils/clipboard.js
+        - src/utils/fileUtils.js
+      packages:
         - chalk
-        - ensureRecallDir
-        - readYaml
-        - getRecallPath
-        - fileExists
-        - fileUtils
-        - buildBriefing
-        - estimateTokens
-        - assembler
-        - copyToClipboard
-        - clipboard
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: local
-      file: src\commands\local.js
-      role: Manages the local-first runtime for offline AI operations.
+      file: src/commands/local.js
+      language: javascript
       exports:
         - executeLocalCommand
         - getLocalStatus
         - isLocalAvailable
       depends_on:
-        - LocalRuntime
-        - localRuntime
-        - formatLocalStatus
-        - formatInitResult
-        - formatModelTest
-        - formatEmbeddingStats
-        - formatSearchResults
-        - formatCodeAnalysis
-        - localFormatter
+        - src/local/localFormatter.js
+        - src/local/localRuntime.js
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: scan
-      file: src\commands\scan.js
-      role: Scans the project, builds a knowledge graph, and generates memory using the Gemini API.
-      exports:
-        - scanCommand
+      file: src/commands/scan.js
+      language: javascript
+      exports: []
+      default_export: scanCommand
       depends_on:
+        - src/ai/llm.js
+        - src/analysis/memoryBuilder.js
+        - src/analysis/projectFacts.js
+        - src/checksum/checksumEngine.js
+        - src/checksum/invalidation.js
+        - src/commands/config.js
+        - src/retrieval/historyRetriever.js
+        - src/utils/fileUtils.js
+        - src/utils/graphBuilderV2.js
+        - src/utils/hashStore.js
+        - src/utils/prompt.js
+        - src/utils/scanner.js
+        - src/validation/historyValidator.js
+        - src/verification/aiFactCheck.js
+      packages:
         - chalk
         - inquirer
-        - yaml
-        - js-yaml
-        - fsSync
-        - fs
-        - scanProject
-        - getGitInfo
-        - scanner
-        - buildGeminiPrompt
-        - prompt
-        - callGemini
-        - estimateTokens
-        - gemini
-        - getApiKey
-        - getHistoryConfig
-        - config
-        - ensureRecallDir
-        - writeYaml
-        - writeFile
-        - getRecallPath
-        - readYaml
-        - fileExists
-        - fileUtils
-        - buildKnowledgeGraph
-        - detectChangedFiles
-        - buildGraphSummary
-        - graphBuilderV2
-        - loadPreviousHashes
-        - saveCurrentHashes
-        - isFirstScan
-        - hashStore
-        - HistoryRetriever
-        - historyRetriever
-        - validateHistoryClaims
-        - historyValidator
-        - createChecksumEngine
-        - checksumEngine
-        - createInvalidationStrategy
-        - invalidation
-        - path
-      status: complete
+      imported_by:
+        - bin/memo.js
+        - src/commands/watch.js
     - name: status
-      file: src\commands\status.js
-      role: Displays a terminal dashboard with project status, progress, and component health.
-      exports:
-        - statusCommand
+      file: src/commands/status.js
+      language: javascript
+      exports: []
+      default_export: statusCommand
       depends_on:
+        - src/utils/fileUtils.js
+      packages:
         - chalk
-        - ensureRecallDir
-        - readYaml
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: timeline
-      file: src\commands\timeline.js
-      role: Displays and analyzes the edit replay timeline, showing code changes over time.
+      file: src/commands/timeline.js
+      language: javascript
       exports:
         - executeTimelineCommand
         - recordChange
         - getRecentChanges
         - getTimelineStats
       depends_on:
-        - EditTimeline
-        - editTimeline
-        - formatTimelineReport
-        - formatFileTimeline
-        - formatChangeComparison
-        - timelineFormatter
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-        - getRecallPath
-        - fileExists
-        - fileUtils
-        - fs
-        - fs/promises
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/timeline/editTimeline.js
+        - src/timeline/timelineFormatter.js
+        - src/utils/fileUtils.js
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: trust
-      file: src\commands\trust.js
-      role: Assesses and reports on the trust metrics and confidence levels of AI operations within the project.
+      file: src/commands/trust.js
+      language: javascript
       exports:
         - executeTrustCommand
         - getTrustScore
         - isTrusted
       depends_on:
-        - TrustMeter
-        - trustMeter
-        - formatTrustReport
-        - formatTrustSummary
-        - trustFormatter
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-        - getRecallPath
-        - fileExists
-        - fileUtils
-        - fs
-        - fs/promises
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/trust/trustFormatter.js
+        - src/trust/trustMeter.js
+        - src/utils/fileUtils.js
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: update
-      file: src\commands\update.js
-      role: Allows interactive updating of the project's task state, progress, and continuation points.
-      exports:
-        - updateCommand
+      file: src/commands/update.js
+      language: javascript
+      exports: []
+      default_export: updateCommand
       depends_on:
+        - src/utils/fileUtils.js
+      packages:
         - chalk
         - inquirer
-        - ensureRecallDir
-        - readYaml
-        - writeYaml
-        - getRecallPath
-        - fileExists
-        - appendToFile
-        - fileUtils
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: validate
-      file: src\commands\validate.js
-      role: Performs standalone validation of the repository code for syntax, imports, and symbols.
-      exports:
-        - validateCommand
+      file: src/commands/validate.js
+      language: javascript
+      exports: []
+      default_export: validateCommand
       depends_on:
+        - src/registry/symbolRegistry.js
+        - src/utils/fileUtils.js
+        - src/utils/scanner.js
+        - src/validation/validator.js
+      packages:
         - chalk
-        - ensureRecallDir
-        - getRecallPath
-        - fileUtils
-        - createRegistry
-        - symbolRegistry
-        - validateCode
-        - generateValidationReport
-        - validator
-        - scanProject
-        - scanner
-        - fs
-        - fs/promises
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: watch
-      file: src\commands\watch.js
-      role: Watches the project for file changes and triggers incremental scans automatically.
-      exports:
-        - watchCommand
+      file: src/commands/watch.js
+      language: javascript
+      exports: []
+      default_export: watchCommand
       depends_on:
-        - fs
-        - path
+        - src/commands/scan.js
+      packages:
         - chalk
-        - execSync
-        - child_process
-      status: complete
+      imported_by:
+        - bin/memo.js
     - name: dashboardFormatter
-      file: src\dashboard\dashboardFormatter.js
-      role: Formats the repository health dashboard for clear display in the terminal.
+      file: src/dashboard/dashboardFormatter.js
+      language: javascript
       exports:
         - formatHealthReport
         - formatHealthSummary
-      depends_on:
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - src/commands/health.js
+        - tests/legacy/test-health-dashboard.js
     - name: healthDashboard
-      file: src\dashboard\healthDashboard.js
-      role: Analyzes repository health metrics and identifies potential issues like god files and circular dependencies.
+      file: src/dashboard/healthDashboard.js
+      language: javascript
       exports:
         - HealthDashboard
         - createHealthDashboard
       depends_on:
-        - TrustMeter
-        - trustMeter
-      status: complete
+        - src/trust/trustMeter.js
+      imported_by:
+        - src/commands/health.js
+        - tests/legacy/test-health-dashboard.js
     - name: graphEngine
-      file: src\graph\graphEngine.js
-      role: Provides core graph operations and queries for managing the knowledge graph structure.
+      file: src/graph/graphEngine.js
+      language: javascript
       exports:
         - GraphEngine
         - createGraphEngine
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/commands/health.js
+        - src/commands/timeline.js
+        - src/commands/trust.js
+        - tests/legacy/test-checksum.js
+        - tests/legacy/test-confidence.js
+        - tests/legacy/test-edit-timeline.js
+        - tests/legacy/test-graph-engine.js
+        - tests/legacy/test-health-dashboard.js
+        - tests/legacy/test-history-grounding.js
+        - tests/legacy/test-hybrid-retrieval.js
+        - tests/legacy/test-orchestrator.js
+        - tests/legacy/test-retrieval.js
+        - tests/legacy/test-tools.js
+        - tests/legacy/test-trust-meter.js
+        - tests/legacy/test-working-memory.js
     - name: impactAnalysis
-      file: src\graph\impactAnalysis.js
-      role: Calculates the blast radius and impact of code changes on the project's dependency graph.
+      file: src/graph/impactAnalysis.js
+      language: javascript
       exports:
         - calculateImpact
         - calculateRiskScore
@@ -457,12 +568,13 @@ knowledge_graph:
         - identifyUnstableModules
         - generateImpactReport
       depends_on:
-        - reverseBfs
-        - traversal
-      status: complete
+        - src/graph/traversal.js
+      imported_by:
+        - src/tools/toolExecutor.js
+        - tests/legacy/test-graph-engine.js
     - name: traversal
-      file: src\graph\traversal.js
-      role: Implements graph traversal algorithms like DFS and BFS for analyzing dependencies.
+      file: src/graph/traversal.js
+      language: javascript
       exports:
         - dfs
         - bfs
@@ -472,11 +584,12 @@ knowledge_graph:
         - findAllPaths
         - getDependencyLayers
         - getSubgraph
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/graph/impactAnalysis.js
+        - tests/legacy/test-graph-engine.js
     - name: localFormatter
-      file: src\local\localFormatter.js
-      role: Formats local runtime status and results for terminal display.
+      file: src/local/localFormatter.js
+      language: javascript
       exports:
         - formatLocalStatus
         - formatSearchResults
@@ -485,36 +598,35 @@ knowledge_graph:
         - formatInitResult
         - formatCodeAnalysis
         - formatLocalSummary
-      depends_on:
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - src/commands/local.js
+        - tests/legacy/test-local-runtime.js
     - name: localRuntime
-      file: src\local\localRuntime.js
-      role: Manages the local-first runtime, enabling offline AI operations with local models.
+      file: src/local/localRuntime.js
+      language: javascript
       exports:
         - LocalRuntime
         - createLocalRuntime
       depends_on:
-        - fs
-        - fs/promises
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+        - src/utils/fileUtils.js
+      imported_by:
+        - src/commands/local.js
+        - tests/legacy/test-local-runtime.js
     - name: contextCompressor
-      file: src\memory\contextCompressor.js
-      role: Creates hierarchical summaries of the repository for efficient context window usage.
+      file: src/memory/contextCompressor.js
+      language: javascript
       exports:
         - compressRepository
         - generateCompactContext
         - estimateContextTokens
         - generateLayeredContext
-      depends_on:
-        - path
-      status: complete
+      imported_by:
+        - tests/legacy/test-working-memory.js
     - name: relevanceRanker
-      file: src\memory\relevanceRanker.js
-      role: Ranks files by relevance to a query or task, prioritizing hot and connected files.
+      file: src/memory/relevanceRanker.js
+      language: javascript
       exports:
         - rankByRelevance
         - getTopRelevant
@@ -522,61 +634,99 @@ knowledge_graph:
         - rankByImpact
         - selectSmartContext
         - explainContextSelection
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/agents/retriever.js
+        - src/retrieval/hybridRetriever.js
+        - tests/legacy/test-working-memory.js
     - name: workingMemory
-      file: src\memory\workingMemory.js
-      role: Manages the hot, warm, and cold states of files to optimize context selection.
+      file: src/memory/workingMemory.js
+      language: javascript
       exports:
         - WorkingMemory
         - createWorkingMemory
         - updateWorkingMemoryFromGraph
       depends_on:
-        - fs
-        - fs/promises
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+        - src/utils/fileUtils.js
+      imported_by:
+        - tests/legacy/test-confidence.js
+        - tests/legacy/test-hybrid-retrieval.js
+        - tests/legacy/test-orchestrator.js
+        - tests/legacy/test-retrieval.js
+        - tests/legacy/test-working-memory.js
     - name: astParser
-      file: src\parsers\astParser.js
-      role: Provides a language-agnostic interface for parsing source files using AST.
+      file: src/parsers/astParser.js
+      language: javascript
       exports:
         - parseFile
         - isSupported
+        - languageOf
         - getSupportedExtensions
       depends_on:
-        - parseJavaScript
-        - jsParser
-      status: complete
+        - src/parsers/goParser.js
+        - src/parsers/jsParser.js
+        - src/parsers/pyParser.js
+      imported_by:
+        - src/tools/toolExecutor.js
+        - src/utils/graphBuilderV2.js
+        - src/validation/importValidator.js
+        - src/validation/symbolValidator.js
+        - src/validation/validator.js
+        - tests/legacy/test-ast-parser.js
+        - tests/legacy/test-validator.js
+    - name: goParser
+      file: src/parsers/goParser.js
+      language: javascript
+      exports:
+        - parseGo
+      imported_by:
+        - src/parsers/astParser.js
     - name: jsParser
-      file: src\parsers\jsParser.js
-      role: Parses JavaScript and TypeScript files using Babel for accurate symbol extraction.
+      file: src/parsers/jsParser.js
+      language: javascript
       exports:
         - parseJavaScript
-      depends_on:
-        - parse
+      packages:
         - '@babel/parser'
-        - traverse
         - '@babel/traverse'
-        - path
-      status: complete
+      imported_by:
+        - src/parsers/astParser.js
+    - name: pyParser
+      file: src/parsers/pyParser.js
+      language: javascript
+      exports:
+        - parsePython
+      imported_by:
+        - src/parsers/astParser.js
     - name: symbolRegistry
-      file: src\registry\symbolRegistry.js
-      role: Acts as a central storage for all repository symbols, enabling fast lookup and validation.
+      file: src/registry/symbolRegistry.js
+      language: javascript
       exports:
         - SymbolRegistry
         - createRegistry
       depends_on:
-        - fs
-        - fs/promises
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+        - src/utils/fileUtils.js
+      imported_by:
+        - src/commands/health.js
+        - src/commands/timeline.js
+        - src/commands/trust.js
+        - src/commands/validate.js
+        - src/utils/graphBuilderV2.js
+        - tests/legacy/test-ast-parser.js
+        - tests/legacy/test-checksum.js
+        - tests/legacy/test-confidence.js
+        - tests/legacy/test-edit-timeline.js
+        - tests/legacy/test-health-dashboard.js
+        - tests/legacy/test-history-grounding.js
+        - tests/legacy/test-hybrid-retrieval.js
+        - tests/legacy/test-orchestrator.js
+        - tests/legacy/test-retrieval.js
+        - tests/legacy/test-tools.js
+        - tests/legacy/test-trust-meter.js
+        - tests/legacy/test-validator.js
+        - tests/legacy/test-working-memory.js
     - name: symbolValidator
-      file: src\registry\symbolValidator.js
-      role: Validates symbols against the registry to ensure they exist and are correctly exported.
+      file: src/registry/symbolValidator.js
+      language: javascript
       exports:
         - validateImport
         - validateFunctionCall
@@ -585,51 +735,53 @@ knowledge_graph:
         - validateSymbolExists
         - validateSymbols
         - generateValidationReport
-      depends_on: []
-      status: complete
+      imported_by:
+        - tests/legacy/test-ast-parser.js
     - name: astRetriever
-      file: src\retrieval\astRetriever.js
-      role: Retrieves relevant code snippets based on AST and symbol matching.
+      file: src/retrieval/astRetriever.js
+      language: javascript
       exports:
         - ASTRetriever
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/retrieval/hybridRetriever.js
+        - tests/legacy/test-hybrid-retrieval.js
+        - tests/legacy/test-retrieval.js
     - name: graphRetriever
-      file: src\retrieval\graphRetriever.js
-      role: Retrieves relevant files based on dependency graph traversal and patterns.
+      file: src/retrieval/graphRetriever.js
+      language: javascript
       exports:
         - GraphRetriever
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/retrieval/hybridRetriever.js
+        - tests/legacy/test-hybrid-retrieval.js
+        - tests/legacy/test-retrieval.js
     - name: historyRetriever
-      file: src\retrieval\historyRetriever.js
-      role: Integrates with a local history CLI to retrieve past session information.
+      file: src/retrieval/historyRetriever.js
+      language: javascript
       exports:
         - HistoryRetriever
-      depends_on:
-        - execFile
-        - child_process
-        - promisify
-        - util
-        - fs
-        - fs/promises
-        - path
-      status: complete
+      imported_by:
+        - src/agents/planner.js
+        - src/agents/retriever.js
+        - src/commands/scan.js
+        - src/trust/trustMeter.js
+        - tests/legacy/test-history-grounding.js
     - name: hybridRetriever
-      file: src\retrieval\hybridRetriever.js
-      role: Combines AST, graph, and semantic retrieval strategies for comprehensive context retrieval.
+      file: src/retrieval/hybridRetriever.js
+      language: javascript
       exports:
         - HybridRetriever
         - createHybridRetriever
       depends_on:
-        - ASTRetriever
-        - astRetriever
-        - GraphRetriever
-        - graphRetriever
-      status: complete
+        - src/memory/relevanceRanker.js
+        - src/retrieval/astRetriever.js
+        - src/retrieval/graphRetriever.js
+      imported_by:
+        - tests/legacy/test-hybrid-retrieval.js
+        - tests/legacy/test-retrieval.js
     - name: confidenceScorer
-      file: src\scoring\confidenceScorer.js
-      role: Calculates trust metrics and confidence scores for AI operations.
+      file: src/scoring/confidenceScorer.js
+      language: javascript
       exports:
         - calculateConfidence
         - calculateSymbolCoverage
@@ -643,11 +795,12 @@ knowledge_graph:
         - generateConfidenceReport
         - ConfidenceTracker
         - createConfidenceTracker
-      depends_on: []
-      status: complete
+      imported_by:
+        - tests/legacy/test-confidence.js
+        - tests/legacy/test-history-grounding.js
     - name: metrics
-      file: src\scoring\metrics.js
-      role: Defines and calculates various metrics for repository health and code quality.
+      file: src/scoring/metrics.js
+      language: javascript
       exports:
         - calculateRepositoryHealth
         - calculateCodeQuality
@@ -657,35 +810,35 @@ knowledge_graph:
         - calculatePerformanceMetrics
         - aggregateMetrics
         - generateMetricsReport
-      depends_on: []
-      status: complete
+      imported_by:
+        - tests/legacy/test-confidence.js
     - name: editTimeline
-      file: src\timeline\editTimeline.js
-      role: Tracks and visualizes code changes over time, recording edit events.
+      file: src/timeline/editTimeline.js
+      language: javascript
       exports:
         - EditTimeline
         - createEditTimeline
       depends_on:
-        - fs
-        - fs/promises
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+        - src/utils/fileUtils.js
+      imported_by:
+        - src/commands/timeline.js
+        - tests/legacy/test-edit-timeline.js
     - name: timelineFormatter
-      file: src\timeline\timelineFormatter.js
-      role: Formats the edit replay timeline for clear display in the terminal.
+      file: src/timeline/timelineFormatter.js
+      language: javascript
       exports:
         - formatTimelineReport
         - formatFileTimeline
         - formatChangeComparison
         - formatTimelineSummary
-      depends_on:
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - src/commands/timeline.js
+        - tests/legacy/test-edit-timeline.js
     - name: repositoryTools
-      file: src\tools\repositoryTools.js
-      role: Defines the available repository tools and their parameters for enforced access.
+      file: src/tools/repositoryTools.js
+      language: javascript
       exports:
         - TOOLS
         - getTool
@@ -693,70 +846,68 @@ knowledge_graph:
         - getToolNames
         - validateToolParameters
         - generateToolDocs
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/tools/toolExecutor.js
+        - tests/legacy/test-tools.js
     - name: toolExecutor
-      file: src\tools\toolExecutor.js
-      role: Executes repository tools with parameter validation and logging.
+      file: src/tools/toolExecutor.js
+      language: javascript
       exports:
         - ToolExecutor
         - createToolExecutor
       depends_on:
-        - fs
-        - fs/promises
-        - validateToolParameters
-        - repositoryTools
-        - parseFile
-        - astParser
-        - validateCodeFn
-        - validator
-        - calculateImpact
-        - impactAnalysis
-      status: complete
+        - src/graph/impactAnalysis.js
+        - src/parsers/astParser.js
+        - src/tools/repositoryTools.js
+        - src/validation/validator.js
+      imported_by:
+        - tests/legacy/test-tools.js
     - name: trustFormatter
-      file: src\trust\trustFormatter.js
-      role: Formats the AI trust meter report for terminal display.
+      file: src/trust/trustFormatter.js
+      language: javascript
       exports:
         - formatTrustReport
         - formatTrustSummary
-      depends_on:
+      packages:
         - chalk
-      status: complete
+      imported_by:
+        - src/commands/trust.js
+        - tests/legacy/test-trust-meter.js
     - name: trustMeter
-      file: src\trust\trustMeter.js
-      role: Tracks and displays AI operation confidence and trust metrics.
+      file: src/trust/trustMeter.js
+      language: javascript
       exports:
         - TrustMeter
         - createTrustMeter
       depends_on:
-        - validateHistoryClaims
-        - historyValidator
-        - HistoryRetriever
-        - historyRetriever
-        - getRecallPath
-        - fileExists
-        - readFile
-        - fileUtils
-      status: complete
+        - src/retrieval/historyRetriever.js
+        - src/utils/fileUtils.js
+        - src/validation/historyValidator.js
+      imported_by:
+        - src/commands/trust.js
+        - src/dashboard/healthDashboard.js
+        - tests/legacy/test-history-grounding.js
+        - tests/legacy/test-trust-meter.js
     - name: assembler
-      file: src\utils\assembler.js
-      role: Builds agent briefings from memory and task state in various modes.
+      file: src/utils/assembler.js
+      language: javascript
       exports:
         - buildBriefing
         - estimateTokens
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/commands/load.js
     - name: clipboard
-      file: src\utils\clipboard.js
-      role: Provides utility for copying text to the system clipboard.
+      file: src/utils/clipboard.js
+      language: javascript
       exports:
         - copyToClipboard
-      depends_on:
+      packages:
         - clipboardy
-      status: complete
+      imported_by:
+        - src/commands/load.js
     - name: fileUtils
-      file: src\utils\fileUtils.js
-      role: Handles file operations, including reading, writing, and managing .recall/ directory.
+      file: src/utils/fileUtils.js
+      language: javascript
       exports:
         - ensureRecallDir
         - createRecallDir
@@ -767,123 +918,140 @@ knowledge_graph:
         - readFile
         - getRecallPath
         - appendToFile
-      depends_on:
-        - fs
-        - fs/promises
-        - path
-        - yaml
+      packages:
         - js-yaml
-      status: complete
+      imported_by:
+        - src/checksum/checksumEngine.js
+        - src/commands/health.js
+        - src/commands/init.js
+        - src/commands/load.js
+        - src/commands/scan.js
+        - src/commands/status.js
+        - src/commands/timeline.js
+        - src/commands/trust.js
+        - src/commands/update.js
+        - src/commands/validate.js
+        - src/local/localRuntime.js
+        - src/memory/workingMemory.js
+        - src/registry/symbolRegistry.js
+        - src/timeline/editTimeline.js
+        - src/trust/trustMeter.js
+        - src/utils/hashStore.js
     - name: gemini
-      file: src\utils\gemini.js
-      role: Wraps the Gemini API for making content generation requests.
+      file: src/utils/gemini.js
+      language: javascript
       exports:
+        - DEFAULT_MODEL
+        - FALLBACK_MODELS
         - callGemini
+        - callGeminiWithFallback
         - estimateTokens
       depends_on:
-        - https
-      status: complete
+        - src/ai/llm.js
     - name: graphBuilder
-      file: src\utils\graphBuilder.js
-      role: Builds a knowledge graph by analyzing file content and dependencies (older version).
+      file: src/utils/graphBuilder.js
+      language: javascript
       exports:
         - buildKnowledgeGraph
         - detectChangedFiles
         - buildGraphSummary
-      depends_on:
-        - fs
-        - fs/promises
-        - path
-        - crypto
-      status: complete
     - name: graphBuilderV2
-      file: src\utils\graphBuilderV2.js
-      role: Builds an AST-powered knowledge graph with enhanced symbol extraction and registry integration.
+      file: src/utils/graphBuilderV2.js
+      language: javascript
       exports:
+        - hashContent
         - buildKnowledgeGraphV2
         - detectChangedFilesV2
         - buildGraphSummaryV2
       depends_on:
-        - fs
-        - fs/promises
-        - path
-        - crypto
-        - parseFile
-        - isSupported
-        - astParser
-        - createRegistry
-        - symbolRegistry
-      status: complete
+        - src/analysis/importResolver.js
+        - src/parsers/astParser.js
+        - src/registry/symbolRegistry.js
+        - src/utils/scanner.js
+      imported_by:
+        - src/commands/scan.js
+        - tests/verifier.test.js
     - name: hashStore
-      file: src\utils\hashStore.js
-      role: Manages file hashes for incremental scanning and change detection.
+      file: src/utils/hashStore.js
+      language: javascript
       exports:
         - loadPreviousHashes
         - saveCurrentHashes
         - isFirstScan
       depends_on:
-        - fs
-        - fs/promises
-        - getRecallPath
-        - fileExists
-        - fileUtils
-      status: complete
+        - src/utils/fileUtils.js
+      imported_by:
+        - src/commands/scan.js
     - name: prompt
-      file: src\utils\prompt.js
-      role: Constructs the Gemini prompt with project context, git info, and memory structure.
+      file: src/utils/prompt.js
+      language: javascript
       exports:
-        - buildGeminiPrompt
+        - SEMANTIC_SCHEMA
+        - workInProgressFiles
+        - buildSemanticPrompt
+        - buildIncrementalSemanticPrompt
+        - FACT_CHECK_SCHEMA
+        - buildFactCheckPrompt
+        - STATUS_ENUM
+        - PHASE_ENUM
       depends_on:
-        - buildFileTree
-        - scanner
-      status: complete
+        - src/utils/scanner.js
+      packages:
+        - js-yaml
+      imported_by:
+        - src/analysis/memoryBuilder.js
+        - src/commands/scan.js
+        - src/verification/aiFactCheck.js
+        - tests/llm.test.js
     - name: scanner
-      file: src\utils\scanner.js
-      role: Scans the project directory, categorizes files, and reads their content.
+      file: src/utils/scanner.js
+      language: javascript
       exports:
+        - SKIP_DIRS
+        - CODE_EXTS
+        - PRIORITY_NAMES
+        - toPosix
+        - classifyFile
         - scanProject
         - buildFileTree
         - getGitInfo
-      depends_on:
-        - fs
-        - fs/promises
-        - path
-      status: complete
+      imported_by:
+        - src/commands/scan.js
+        - src/commands/validate.js
+        - src/utils/graphBuilderV2.js
+        - src/utils/prompt.js
+        - tests/verifier.test.js
     - name: historyValidator
-      file: src\validation\historyValidator.js
-      role: Validates factual claims in memory against past session history.
+      file: src/validation/historyValidator.js
+      language: javascript
       exports:
         - validateHistoryClaims
-      depends_on: []
-      status: complete
+      imported_by:
+        - src/commands/scan.js
+        - src/trust/trustMeter.js
+        - tests/legacy/test-history-grounding.js
     - name: importValidator
-      file: src\validation\importValidator.js
-      role: Validates import statements against the symbol registry.
+      file: src/validation/importValidator.js
+      language: javascript
       exports:
         - validateImports
         - validateImportStatement
       depends_on:
-        - parseFile
-        - astParser
-        - path
-        - fs
-        - fs/promises
-      status: complete
+        - src/parsers/astParser.js
+      imported_by:
+        - src/validation/validator.js
     - name: pathValidator
-      file: src\validation\pathValidator.js
-      role: Validates file paths and ensures imports resolve correctly.
+      file: src/validation/pathValidator.js
+      language: javascript
       exports:
         - validatePaths
         - validatePath
         - validatePathInProject
-      depends_on:
-        - path
-        - fs
-        - fs/promises
-      status: complete
+      imported_by:
+        - src/validation/validator.js
     - name: symbolValidator
-      file: src\validation\symbolValidator.js
-      role: Validates symbols against the registry to check for existence and duplicates.
+      file: src/validation/symbolValidator.js
+      language: javascript
       exports:
         - validateSymbols
         - validateFunctionCall
@@ -891,24 +1059,24 @@ knowledge_graph:
         - validateExport
         - validateSymbolList
       depends_on:
-        - parseFile
-        - astParser
-      status: complete
+        - src/parsers/astParser.js
+      imported_by:
+        - src/validation/validator.js
     - name: syntaxValidator
-      file: src\validation\syntaxValidator.js
-      role: Validates code syntax using the Babel parser.
+      file: src/validation/syntaxValidator.js
+      language: javascript
       exports:
         - validateSyntax
         - validateJSON
         - checkCommonIssues
         - validateStructure
-      depends_on:
-        - parse
+      packages:
         - '@babel/parser'
-      status: complete
+      imported_by:
+        - src/validation/validator.js
     - name: validator
-      file: src\validation\validator.js
-      role: Orchestrates the validation pipeline for generated code.
+      file: src/validation/validator.js
+      language: javascript
       exports:
         - ValidationResult
         - validateCode
@@ -917,381 +1085,401 @@ knowledge_graph:
         - generateValidationReport
         - isValidationPassed
       depends_on:
-        - validateImports
-        - importValidator
-        - validateSymbols
-        - symbolValidator
-        - validatePaths
-        - pathValidator
-        - validateSyntax
-        - syntaxValidator
-      status: complete
+        - src/parsers/astParser.js
+        - src/validation/importValidator.js
+        - src/validation/pathValidator.js
+        - src/validation/symbolValidator.js
+        - src/validation/syntaxValidator.js
+      imported_by:
+        - src/agents/validator.js
+        - src/commands/validate.js
+        - src/tools/toolExecutor.js
+        - tests/legacy/test-validator.js
+    - name: aiFactCheck
+      file: src/verification/aiFactCheck.js
+      language: javascript
+      exports:
+        - collectStatements
+        - factCheckMemory
+      depends_on:
+        - src/ai/llm.js
+        - src/utils/prompt.js
+      imported_by:
+        - src/commands/scan.js
+    - name: memoryVerifier
+      file: src/verification/memoryVerifier.js
+      language: javascript
+      exports:
+        - isTechName
+        - MemoryVerifier
+      imported_by:
+        - src/analysis/memoryBuilder.js
+        - tests/verifier.test.js
+    - name: test-local
+      file: test-local.sh
+      language: shell
+    - name: cli.test
+      file: tests/cli.test.js
+      language: javascript
+      exports: []
+      depends_on:
+        - tests/helpers/project.js
+      packages:
+        - js-yaml
+    - name: config.test
+      file: tests/config.test.js
+      language: javascript
+      exports: []
+      depends_on:
+        - src/commands/config.js
+        - tests/helpers/project.js
+    - name: e2e-scan.test
+      file: tests/e2e-scan.test.js
+      language: javascript
+      exports: []
+      depends_on:
+        - eval/grader.js
+        - tests/helpers/mockLlm.js
+        - tests/helpers/project.js
+      packages:
+        - js-yaml
+    - name: mockLlm
+      file: tests/helpers/mockLlm.js
+      language: javascript
+      exports:
+        - kindOf
+        - statementsOf
+        - startMockLlm
+      imported_by:
+        - tests/e2e-scan.test.js
+        - tests/llm.test.js
+    - name: project
+      file: tests/helpers/project.js
+      language: javascript
+      exports:
+        - REPO
+        - CLI
+        - tmpDir
+        - loadFixture
+        - materialiseFixture
+        - cleanEnv
+        - runCli
+        - runCliAsync
+      imported_by:
+        - tests/cli.test.js
+        - tests/config.test.js
+        - tests/e2e-scan.test.js
+        - tests/legacy.test.js
+        - tests/verifier.test.js
+    - name: legacy.test
+      file: tests/legacy.test.js
+      language: javascript
+      exports: []
+      depends_on:
+        - tests/helpers/project.js
     - name: test-ast-parser
-      file: test-ast-parser.js
-      role: Handles test-ast-parser functionality within the codebase.
+      file: tests/legacy/test-ast-parser.js
+      language: javascript
       exports: []
       depends_on:
-        - parseFile
-        - astParser
-        - createRegistry
-        - symbolRegistry
-        - validateFileImports
-        - symbolValidator
-        - fs
-        - fs/promises
-      status: complete
+        - src/parsers/astParser.js
+        - src/registry/symbolRegistry.js
+        - src/registry/symbolValidator.js
     - name: test-checksum
-      file: test-checksum.js
-      role: Handles test-checksum functionality within the codebase.
+      file: tests/legacy/test-checksum.js
+      language: javascript
       exports: []
       depends_on:
-        - createChecksumEngine
-        - checksumEngine
-        - createInvalidationStrategy
-        - createCacheManager
-        - invalidation
-        - createGraphEngine
-        - graphEngine
-        - createRegistry
-        - symbolRegistry
-        - readFile
-        - fs/promises
-      status: complete
+        - src/checksum/checksumEngine.js
+        - src/checksum/invalidation.js
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
     - name: test-confidence
-      file: test-confidence.js
-      role: Handles test-confidence functionality within the codebase.
+      file: tests/legacy/test-confidence.js
+      language: javascript
       exports: []
       depends_on:
-        - calculateComprehensiveConfidence
-        - calculateGenerationConfidence
-        - generateConfidenceReport
-        - createConfidenceTracker
-        - confidenceScorer
-        - aggregateMetrics
-        - generateMetricsReport
-        - metrics
-        - createGraphEngine
-        - graphEngine
-        - createRegistry
-        - symbolRegistry
-        - createWorkingMemory
-        - workingMemory
-        - createChecksumEngine
-        - checksumEngine
-        - readFile
-        - fs/promises
-      status: complete
+        - src/checksum/checksumEngine.js
+        - src/graph/graphEngine.js
+        - src/memory/workingMemory.js
+        - src/registry/symbolRegistry.js
+        - src/scoring/confidenceScorer.js
+        - src/scoring/metrics.js
     - name: test-edit-timeline
-      file: test-edit-timeline.js
-      role: Handles test-edit-timeline functionality within the codebase.
+      file: tests/legacy/test-edit-timeline.js
+      language: javascript
       exports: []
       depends_on:
-        - EditTimeline
-        - editTimeline
-        - formatTimelineReport
-        - formatFileTimeline
-        - timelineFormatter
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-      status: complete
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/timeline/editTimeline.js
+        - src/timeline/timelineFormatter.js
     - name: test-graph-engine
-      file: test-graph-engine.js
-      role: Handles test-graph-engine functionality within the codebase.
+      file: tests/legacy/test-graph-engine.js
+      language: javascript
       exports: []
       depends_on:
-        - readFile
-        - fs/promises
-        - createGraphEngine
-        - graphEngine
-        - calculateImpact
-        - generateImpactReport
-        - impactAnalysis
-        - dfs
-        - bfs
-        - topologicalSort
-        - traversal
-      status: complete
+        - src/graph/graphEngine.js
+        - src/graph/impactAnalysis.js
+        - src/graph/traversal.js
     - name: test-health-dashboard
-      file: test-health-dashboard.js
-      role: Handles test-health-dashboard functionality within the codebase.
+      file: tests/legacy/test-health-dashboard.js
+      language: javascript
       exports: []
       depends_on:
-        - HealthDashboard
-        - healthDashboard
-        - formatHealthReport
-        - dashboardFormatter
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-        - ChecksumEngine
-        - checksumEngine
-      status: complete
+        - src/checksum/checksumEngine.js
+        - src/dashboard/dashboardFormatter.js
+        - src/dashboard/healthDashboard.js
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
     - name: test-history-grounding
-      file: test-history-grounding.js
-      role: Handles test-history-grounding functionality within the codebase.
+      file: tests/legacy/test-history-grounding.js
+      language: javascript
       exports: []
       depends_on:
-        - HistoryRetriever
-        - historyRetriever
-        - validateHistoryClaims
-        - historyValidator
-        - InvalidationStrategy
-        - invalidation
-        - TrustMeter
-        - trustMeter
-        - calculateEditConfidence
-        - calculateGenerationConfidence
-        - confidenceScorer
-        - GraphEngine
-        - graphEngine
-        - SymbolRegistry
-        - symbolRegistry
-        - assert
-        - fsSync
-        - fs
-        - path
-      status: complete
+        - src/checksum/invalidation.js
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/retrieval/historyRetriever.js
+        - src/scoring/confidenceScorer.js
+        - src/trust/trustMeter.js
+        - src/validation/historyValidator.js
     - name: test-hybrid-retrieval
-      file: test-hybrid-retrieval.js
-      role: Handles test-hybrid-retrieval functionality within the codebase.
+      file: tests/legacy/test-hybrid-retrieval.js
+      language: javascript
       exports: []
       depends_on:
-        - HybridRetriever
-        - hybridRetriever
-        - ASTRetriever
-        - astRetriever
-        - GraphRetriever
-        - graphRetriever
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-        - WorkingMemory
-        - workingMemory
-      status: complete
+        - src/graph/graphEngine.js
+        - src/memory/workingMemory.js
+        - src/registry/symbolRegistry.js
+        - src/retrieval/astRetriever.js
+        - src/retrieval/graphRetriever.js
+        - src/retrieval/hybridRetriever.js
     - name: test-incremental
-      file: test-incremental.js
-      role: Handles test-incremental functionality within the codebase.
+      file: tests/legacy/test-incremental.js
+      language: javascript
       exports:
         - testFunction
-      depends_on: []
-      status: complete
     - name: test-local-runtime
-      file: test-local-runtime.js
-      role: Handles test-local-runtime functionality within the codebase.
+      file: tests/legacy/test-local-runtime.js
+      language: javascript
       exports: []
       depends_on:
-        - LocalRuntime
-        - localRuntime
-        - formatLocalStatus
-        - formatSearchResults
-        - formatModelTest
-        - localFormatter
-      status: complete
+        - src/local/localFormatter.js
+        - src/local/localRuntime.js
     - name: test-orchestrator
-      file: test-orchestrator.js
-      role: Handles test-orchestrator functionality within the codebase.
+      file: tests/legacy/test-orchestrator.js
+      language: javascript
       exports: []
       depends_on:
-        - createOrchestrator
-        - orchestrator
-        - createGraphEngine
-        - graphEngine
-        - createRegistry
-        - symbolRegistry
-        - createWorkingMemory
-        - workingMemory
-        - readFile
-        - fs/promises
-      status: complete
+        - src/agents/orchestrator.js
+        - src/graph/graphEngine.js
+        - src/memory/workingMemory.js
+        - src/registry/symbolRegistry.js
     - name: test-recall-accuracy
-      file: test-recall-accuracy.js
-      role: Handles test-recall-accuracy functionality within the codebase.
+      file: tests/legacy/test-recall-accuracy.js
+      language: javascript
       exports: []
-      depends_on:
-        - fs
-        - fs/promises
-        - path
-        - yaml
+      packages:
         - js-yaml
-        - fileURLToPath
-        - url
-        - dirname
-      status: complete
+    - name: test-recall-evaluation
+      file: tests/legacy/test-recall-evaluation.js
+      language: javascript
+      exports: []
+      packages:
+        - js-yaml
     - name: test-retrieval
-      file: test-retrieval.js
-      role: Handles test-retrieval functionality within the codebase.
+      file: tests/legacy/test-retrieval.js
+      language: javascript
       exports: []
       depends_on:
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-        - WorkingMemory
-        - workingMemory
-        - HybridRetriever
-        - hybridRetriever
-        - ASTRetriever
-        - astRetriever
-        - GraphRetriever
-        - graphRetriever
-      status: complete
+        - src/graph/graphEngine.js
+        - src/memory/workingMemory.js
+        - src/registry/symbolRegistry.js
+        - src/retrieval/astRetriever.js
+        - src/retrieval/graphRetriever.js
+        - src/retrieval/hybridRetriever.js
     - name: test-tools
-      file: test-tools.js
-      role: Handles test-tools functionality within the codebase.
+      file: tests/legacy/test-tools.js
+      language: javascript
       exports: []
       depends_on:
-        - TOOLS
-        - validateToolParameters
-        - generateToolDocs
-        - repositoryTools
-        - createToolExecutor
-        - toolExecutor
-        - createGraphEngine
-        - graphEngine
-        - createRegistry
-        - symbolRegistry
-        - readFile
-        - fs/promises
-      status: complete
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/tools/repositoryTools.js
+        - src/tools/toolExecutor.js
     - name: test-trust-meter
-      file: test-trust-meter.js
-      role: Handles test-trust-meter functionality within the codebase.
+      file: tests/legacy/test-trust-meter.js
+      language: javascript
       exports: []
       depends_on:
-        - TrustMeter
-        - trustMeter
-        - formatTrustReport
-        - trustFormatter
-        - SymbolRegistry
-        - symbolRegistry
-        - GraphEngine
-        - graphEngine
-      status: complete
+        - src/graph/graphEngine.js
+        - src/registry/symbolRegistry.js
+        - src/trust/trustFormatter.js
+        - src/trust/trustMeter.js
     - name: test-validator
-      file: test-validator.js
-      role: Handles test-validator functionality within the codebase.
+      file: tests/legacy/test-validator.js
+      language: javascript
       exports: []
       depends_on:
-        - validateCode
-        - validator
-        - createRegistry
-        - symbolRegistry
-        - parseFile
-        - astParser
-        - fs
-        - fs/promises
-      status: complete
+        - src/parsers/astParser.js
+        - src/registry/symbolRegistry.js
+        - src/validation/validator.js
     - name: test-working-memory
-      file: test-working-memory.js
-      role: Handles test-working-memory functionality within the codebase.
+      file: tests/legacy/test-working-memory.js
+      language: javascript
       exports: []
       depends_on:
-        - createWorkingMemory
-        - updateWorkingMemoryFromGraph
-        - workingMemory
-        - compressRepository
-        - generateCompactContext
-        - estimateContextTokens
-        - contextCompressor
-        - selectSmartContext
-        - explainContextSelection
-        - relevanceRanker
-        - createGraphEngine
-        - graphEngine
-        - createRegistry
-        - symbolRegistry
-        - readFile
-        - fs/promises
-      status: complete
-  data_flow: |
-    The CLI tool scans project files, builds a knowledge graph using AST parsing, and then uses the Gemini API to generate a comprehensive memory file for AI agents. This memory file includes project structure, task state, and handoff instructions.
-  api_endpoints: []
-  data_models: []
-  external_services:
-    - Gemini API (generativelanguage.googleapis.com)
-  graph_stats:
-    totalFiles: 79
-    totalConnections: 243
-    avgConnections: 3.0759493670886076
-    files: 79
-    functions: 291
-    classes: 23
-    exports: 183
-    imports: 243
-    uniqueFunctions: 261
-    uniqueClasses: 23
-    uniqueExports: 179
+        - src/graph/graphEngine.js
+        - src/memory/contextCompressor.js
+        - src/memory/relevanceRanker.js
+        - src/memory/workingMemory.js
+        - src/registry/symbolRegistry.js
+    - name: llm.test
+      file: tests/llm.test.js
+      language: javascript
+      exports: []
+      depends_on:
+        - src/ai/llm.js
+        - src/utils/prompt.js
+        - tests/helpers/mockLlm.js
+    - name: verifier.test
+      file: tests/verifier.test.js
+      language: javascript
+      exports: []
+      depends_on:
+        - src/analysis/memoryBuilder.js
+        - src/analysis/projectFacts.js
+        - src/utils/graphBuilderV2.js
+        - src/utils/scanner.js
+        - src/verification/memoryVerifier.js
+        - tests/helpers/project.js
 progress:
-  percent_done: 100
-  phase: complete
-  what_works:
-    - Project initialization (`memo init`) creates the necessary `.recall/` directory and template files.
-    - Project scanning (`memo scan`) correctly analyzes files, builds a knowledge graph, and interacts with the Gemini API.
-    - Agent briefings (`memo load`) are generated accurately and copied to the clipboard.
-    - The status dashboard (`memo status`) provides a clear overview of project progress and components.
-    - Task state updates (`memo update`) allow for interactive progress tracking and continuation point setting.
-    - Agent integrations (`memo install`) create necessary configuration files for various AI agents.
-    - Configuration management (`memo config`) allows setting the Gemini API key.
-    - Watch mode (`memo watch`) automatically triggers scans on file changes.
-    - Validation commands (`memo validate`, `memo health`, `memo trust`, `memo timeline`) provide detailed analysis of code quality and AI operation trust.
-    - Local runtime (`memo local`) enables offline AI operations.
-    - All 13 major components are implemented and tested with a 100% pass rate.
+  percent_done: 95
+  phase: nearly_complete
+  what_works: []
   what_is_broken: []
   what_is_missing: []
   technical_debt: []
 task_state:
-  last_task: Project completion and documentation.
-  current_problem: None. The project is marked as complete.
+  last_task: Release 4.1.0 to npm
+  current_problem: ''
   continue_here:
-    file: ''
-    location: ''
-    instruction: ''
-  next_steps: []
-  blocked_on: nothing
+    file: src/verification/memoryVerifier.js
+    location: MemoryVerifier
+    instruction: Run memo scan (AI) once the Gemini daily quota resets, then npm run eval:ai to re-confirm 100%
+  next_steps:
+    - npm login and npm publish
+    - run AI scan on vite once quota resets
+    - push branch improve-memory-accuracy
+  blocked_on: unknown
   completed_recently:
-    - Phase 3: Product Experience - COMPLETE
-decisions:
-  - decision: Use Babel AST parser for accurate code analysis instead of regex.
-    why: Provides robust parsing of JavaScript and TypeScript, including modern syntax and types, ensuring accurate symbol extraction and dependency mapping.
-    impact: Improved accuracy in knowledge graph generation and validation checks.
-  - decision: Implement incremental scanning using file hashes.
-    why: Significantly reduces token usage and scan time for subsequent scans by only processing changed files.
-    impact: Cost savings and faster iteration cycles for users.
-  - decision: Integrate Gemini API for high-level reasoning and context generation.
-    why: Leverages AI for understanding project purpose, task state, and generating human-readable handoff messages, which are difficult to achieve with static analysis alone.
-    impact: Enables intelligent context switching for AI agents.
-  - decision: Separate local graph building from AI reasoning.
-    why: Ensures deterministic and private analysis of code structure, while AI is used for more subjective tasks, preventing AI hallucinations in codebase representation.
-    impact: Increases reliability and privacy of the memory layer.
-  - decision: Implement a multi-agent pipeline (Planner, Retriever, Coder, Validator).
-    why: Allows for structured and robust code generation and modification processes, with each agent specializing in a specific task.
-    impact: Improves the quality and reliability of AI-generated code changes.
-  - decision: Provide agent integrations for popular AI coding tools.
-    why: Simplifies the adoption and usage of context-memo by allowing agents to automatically load memory upon session start.
-    impact: Enhances user experience and workflow integration.
-  - decision: Implement a verification-first approach for all operations.
-    why: Ensures that AI-generated code and memory are validated against the actual codebase and historical data, minimizing hallucinations and errors.
-    impact: Increases the trustworthiness and reliability of the AI agent's output.
-handoff_message: |
-  This project, context-memo, is a CLI tool designed to provide persistent memory for AI coding agents. It solves the problem of AI agents losing context between sessions or when switching agents, which wastes time and reduces productivity. The tool scans your project, builds a knowledge graph, and generates a detailed memory file (`.recall/memory.yaml`) that captures the project's structure, dependencies, task state, and progress. This memory file can then be loaded by any AI agent to instantly understand the project's context. The current version is complete and production-ready, with features including repository health monitoring, AI trust metrics, and edit replay timelines.
-_historyValidation:
-  valid: true
-  checkedClaims: 0
-  citedClaims: 0
-  uncitedClaims: 0
-  errors: []
-  warnings: []
-  flagged: []
+    - Multi-provider AI layer, model-independent hallucination checks, AI fact-check pass, test suite (127 tests)
+    - Make scanned memory verifiably accurate; add accuracy benchmark (2026-12-07)
+    - 4.0.0 (2026-07-13)
+    - 'Refactor: Rename ctx to history grounding, clean up code & docs, improve yaml parser (2026-07-13)'
+    - 3.0.1 (2026-05-28)
+  uncommitted_changes:
+    - CHANGELOG.md
+    - README.md
+    - bin/memo.js
+    - eval/grader.js
+    - eval/judge.js
+    - eval/run-eval.js
+    - package-lock.json
+    - package.json
+    - src/analysis/memoryBuilder.js
+    - src/analysis/projectFacts.js
+    - src/commands/config.js
+    - src/commands/scan.js
+    - src/commands/update.js
+    - src/utils/gemini.js
+    - src/utils/prompt.js
+    - src/verification/memoryVerifier.js
+    - tests/legacy/test-ast-parser.js
+    - tests/legacy/test-checksum.js
+    - tests/legacy/test-confidence.js
+    - tests/legacy/test-edit-timeline.js
+    - tests/legacy/test-graph-engine.js
+    - tests/legacy/test-health-dashboard.js
+    - tests/legacy/test-history-grounding.js
+    - tests/legacy/test-hybrid-retrieval.js
+    - tests/legacy/test-incremental.js
+    - tests/legacy/test-local-runtime.js
+    - tests/legacy/test-orchestrator.js
+    - tests/legacy/test-recall-accuracy.js
+    - tests/legacy/test-recall-evaluation.js
+    - tests/legacy/test-retrieval.js
+    - tests/legacy/test-tools.js
+    - tests/legacy/test-trust-meter.js
+    - tests/legacy/test-validator.js
+    - tests/legacy/test-working-memory.js
+    - FINAL_RECALL_EVALUATION.md
+    - src/ai/llm.js
+    - src/verification/aiFactCheck.js
+    - tests/cli.test.js
+    - tests/config.test.js
+    - tests/e2e-scan.test.js
+    - tests/helpers/mockLlm.js
+    - tests/helpers/project.js
+    - tests/legacy.test.js
+    - tests/llm.test.js
+    - tests/verifier.test.js
+todos:
+  - file: eval/fixtures/go-service.js
+    line: 124
+    tag: BUG
+    text: no mutex - concurrent requests race on the map
+  - file: eval/fixtures/node-api-esm.js
+    line: 120
+    tag: FIXME
+    text: discount is applied per item AND again on the total, so customers get it twice
+  - file: eval/fixtures/node-api-esm.js
+    line: 193
+    tag: TODO
+    text: implement refunds - look up the order, call payments, mark it refunded
+  - file: eval/fixtures/python-flask.js
+    line: 126
+    tag: FIXME
+    text: amounts use float math, so invoice totals are sometimes off by a cent
+  - file: eval/fixtures/python-flask.js
+    line: 156
+    tag: TODO
+    text: proration for mid-cycle plan changes - finish rounding rules and add tests
+  - file: eval/fixtures/python-flask.js
+    line: 173
+    tag: TODO
+    text: group by month once invoices carry a created_at date
+  - file: eval/fixtures/ts-react-app.js
+    line: 129
+    tag: TODO
+    text: token refresh is not implemented; users are logged out when the token expires
+  - file: src/analysis/projectFacts.js
+    line: 7
+    tag: TODO
+    text: /FIXME markers.
+  - file: src/utils/assembler.js
+    line: 134
+    tag: TODO
+    text: /FIXME markers in code:**');
+decisions: []
+handoff_message: 'context-memo is a JavaScript/Shell project: Hybrid AI memory layer: Local knowledge graph + AI-powered reasoning for persistent context. Entry points: bin/memo.js, eval/run-eval.js. Most connected files: src/registry/symbolRegistry.js, src/utils/fileUtils.js, src/commands/scan.js. Uncommitted changes: CHANGELOG.md, README.md, bin/memo.js, eval/grader.js, eval/judge.js. This memory was generated locally without AI analysis; run `memo scan` with an AI provider configured (Gemini, Claude, OpenAI-compatible or Ollama) for purpose, progress and task reasoning.'
+_verification:
+  references_checked: 0
+  references_verified: 0
+  references_auto_fixed: 0
+  claims_removed: 0
+  raw_reference_accuracy: 100
+  fixed: []
+  removed: []
+  cleared: []
 _meta:
-  generated_at: '2026-07-12T19:38:01.659Z'
-  files_scanned: 110
-  model: gemini-2.5-flash-lite
+  generated_at: '2026-12-08T12:30:52.213Z'
+  files_scanned: 136
+  model: local-only
+  provider: null
   scan_count: 1
-  scan_type: full
-  confidence: high
+  scan_type: local
+  git_head: 4323dbb10da0c8d0b566eaa55650e13ae1b07f68
   tokens_used: 0
   tokens_saved: 0

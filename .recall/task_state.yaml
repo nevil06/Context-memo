@@ -1,10 +1,65 @@
-last_task: Project completion and documentation.
-current_problem: None. The project is marked as complete.
+last_task: Release 4.1.0 to npm
+current_problem: ''
 continue_here:
-  file: ''
-  location: ''
-  instruction: ''
-next_steps: []
-blocked_on: nothing
+  file: src/verification/memoryVerifier.js
+  location: MemoryVerifier
+  instruction: Run memo scan (AI) once the Gemini daily quota resets, then npm run eval:ai to re-confirm 100%
+next_steps:
+  - npm login and npm publish
+  - run AI scan on vite once quota resets
+  - push branch improve-memory-accuracy
+blocked_on: unknown
 completed_recently:
-  - Phase 3: Product Experience - COMPLETE
+  - Multi-provider AI layer, model-independent hallucination checks, AI fact-check pass, test suite (127 tests)
+  - Make scanned memory verifiably accurate; add accuracy benchmark (2026-12-07)
+  - 4.0.0 (2026-07-13)
+  - 'Refactor: Rename ctx to history grounding, clean up code & docs, improve yaml parser (2026-07-13)'
+  - 3.0.1 (2026-05-28)
+uncommitted_changes:
+  - CHANGELOG.md
+  - README.md
+  - bin/memo.js
+  - eval/grader.js
+  - eval/judge.js
+  - eval/run-eval.js
+  - package-lock.json
+  - package.json
+  - src/analysis/memoryBuilder.js
+  - src/analysis/projectFacts.js
+  - src/commands/config.js
+  - src/commands/scan.js
+  - src/commands/update.js
+  - src/utils/gemini.js
+  - src/utils/prompt.js
+  - src/verification/memoryVerifier.js
+  - tests/legacy/test-ast-parser.js
+  - tests/legacy/test-checksum.js
+  - tests/legacy/test-confidence.js
+  - tests/legacy/test-edit-timeline.js
+  - tests/legacy/test-graph-engine.js
+  - tests/legacy/test-health-dashboard.js
+  - tests/legacy/test-history-grounding.js
+  - tests/legacy/test-hybrid-retrieval.js
+  - tests/legacy/test-incremental.js
+  - tests/legacy/test-local-runtime.js
+  - tests/legacy/test-orchestrator.js
+  - tests/legacy/test-recall-accuracy.js
+  - tests/legacy/test-recall-evaluation.js
+  - tests/legacy/test-retrieval.js
+  - tests/legacy/test-tools.js
+  - tests/legacy/test-trust-meter.js
+  - tests/legacy/test-validator.js
+  - tests/legacy/test-working-memory.js
+  - FINAL_RECALL_EVALUATION.md
+  - src/ai/llm.js
+  - src/verification/aiFactCheck.js
+  - tests/cli.test.js
+  - tests/config.test.js
+  - tests/e2e-scan.test.js
+  - tests/helpers/mockLlm.js
+  - tests/helpers/project.js
+  - tests/legacy.test.js
+  - tests/llm.test.js
+  - tests/verifier.test.js
+updated_by: user
+updated_at: '2026-12-08T12:30:53.164Z'
