@@ -2,11 +2,11 @@
  * Test Working Memory System
  */
 
-import { createWorkingMemory, updateWorkingMemoryFromGraph } from './src/memory/workingMemory.js';
-import { compressRepository, generateCompactContext, estimateContextTokens } from './src/memory/contextCompressor.js';
-import { selectSmartContext, explainContextSelection } from './src/memory/relevanceRanker.js';
-import { createGraphEngine } from './src/graph/graphEngine.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
+import { createWorkingMemory, updateWorkingMemoryFromGraph } from '../../src/memory/workingMemory.js';
+import { compressRepository, generateCompactContext, estimateContextTokens } from '../../src/memory/contextCompressor.js';
+import { selectSmartContext, explainContextSelection } from '../../src/memory/relevanceRanker.js';
+import { createGraphEngine } from '../../src/graph/graphEngine.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
 import { readFile } from 'fs/promises';
 
 async function testWorkingMemory() {

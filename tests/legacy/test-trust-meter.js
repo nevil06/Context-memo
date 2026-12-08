@@ -2,10 +2,10 @@
  * Test: Phase 3.2 - AI Trust Meter
  */
 
-import { TrustMeter } from './src/trust/trustMeter.js';
-import { formatTrustReport } from './src/trust/trustFormatter.js';
-import { SymbolRegistry } from './src/registry/symbolRegistry.js';
-import { GraphEngine } from './src/graph/graphEngine.js';
+import { TrustMeter } from '../../src/trust/trustMeter.js';
+import { formatTrustReport } from '../../src/trust/trustFormatter.js';
+import { SymbolRegistry } from '../../src/registry/symbolRegistry.js';
+import { GraphEngine } from '../../src/graph/graphEngine.js';
 
 console.log('=== Phase 3.2: AI Trust Meter Test ===\n');
 

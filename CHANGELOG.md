@@ -2,6 +2,23 @@
 
 All notable changes to context-memo will be documented in this file.
 
+## [4.1.0] - 2026-12-08
+
+### Added
+- **Any AI provider**: Gemini, Anthropic Claude (official SDK, structured outputs, server-side refusal fallbacks), OpenAI, DeepSeek, OpenRouter, Groq, Mistral, Ollama and any OpenAI-compatible endpoint. `memo scan --provider/--model`, `memo config --provider/--key/--model/--base-url`, per-provider keys and env vars. A model name implies its provider.
+- Structured-output ladder for OpenAI-compatible servers (JSON schema → JSON mode → schema in prompt) and schema coercion of every model answer, so weak or local models can't break the memory file.
+- **AI fact-check pass**: remaining AI statements are re-checked against the code, git and stubs; contradicted and unsupported statements are removed. Fails safe; `--no-fact-check` to skip.
+- Deterministic hallucination checks, independent of the model: identifiers in plain prose, counts, API endpoints (path and HTTP method), external services, data models, named technologies (Redis, Prisma, Kafka…), and "works" claims about stub functions. Many more file extensions recognised.
+- Stub detection (`progress.stubs`, `components[].stubs`): functions whose body only throws "not implemented", excluding abstract/overridden methods, intentionally unsupported operations and tests.
+- `memo update` is scriptable: `--task --file --location --instruction --next --blocked --progress --problem --decision`, non-interactive without a TTY (for agents).
+- Test suite (`npm test`, `node:test`): providers against a mock server for every wire protocol, config, verifier, CLI, and an end-to-end test where a mock model hallucinates through each provider and nothing invented may reach `memory.yaml`. Legacy scripts moved to `tests/legacy/` and run in a sandbox.
+- Eval harness: `--provider`, `--judge-provider`, `--judge-model`, `--no-fact-check`.
+
+### Fixed
+- `memo update` was overwritten by the next scan (missing developer marker) and could not run non-interactively.
+- Tests could overwrite the project's real `.recall/memory.yaml`.
+- Nested `package.json` files in tests/examples/samples no longer add entry points or stack entries.
+
 ## [2.1.0] - 2026-05-20
 
 ### 🎉 Phase 3: Product Experience - COMPLETE

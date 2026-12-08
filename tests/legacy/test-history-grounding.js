@@ -4,13 +4,13 @@
  * trust meter, and confidence scorer.
  */
 
-import { HistoryRetriever } from './src/retrieval/historyRetriever.js';
-import { validateHistoryClaims } from './src/validation/historyValidator.js';
-import { InvalidationStrategy } from './src/checksum/invalidation.js';
-import { TrustMeter } from './src/trust/trustMeter.js';
-import { calculateEditConfidence, calculateGenerationConfidence } from './src/scoring/confidenceScorer.js';
-import { GraphEngine } from './src/graph/graphEngine.js';
-import { SymbolRegistry } from './src/registry/symbolRegistry.js';
+import { HistoryRetriever } from '../../src/retrieval/historyRetriever.js';
+import { validateHistoryClaims } from '../../src/validation/historyValidator.js';
+import { InvalidationStrategy } from '../../src/checksum/invalidation.js';
+import { TrustMeter } from '../../src/trust/trustMeter.js';
+import { calculateEditConfidence, calculateGenerationConfidence } from '../../src/scoring/confidenceScorer.js';
+import { GraphEngine } from '../../src/graph/graphEngine.js';
+import { SymbolRegistry } from '../../src/registry/symbolRegistry.js';
 import assert from 'assert';
 import fsSync from 'fs';
 import path from 'path';

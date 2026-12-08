@@ -36,19 +36,33 @@ program
 
 program
   .command('scan')
-  .description('Scan project and generate memory with Gemini')
+  .description('Scan project and generate verified memory (Gemini, Claude, OpenAI-compatible or local-only)')
   .option('--quick', 'Quick scan with fewer files')
   .option('--local', 'Local-only scan without API (privacy mode)')
   .option('-y, --yes', 'Save without asking for confirmation (non-interactive)')
   .option('--force', 'Force a full AI analysis even if nothing changed')
-  .option('--model <model>', 'Gemini model to use (default: gemini-flash-lite-latest, with automatic fallback)')
+  .option('--provider <provider>', 'AI provider: gemini|anthropic|openai|deepseek|openrouter|groq|mistral|ollama|openai-compatible')
+  .option('--model <model>', 'Model to use (implies the provider, e.g. claude-sonnet-5-5, gpt-..., deepseek-chat)')
+  .option('--no-fact-check', 'Skip the AI fact-check pass (deterministic verification still runs)')
   .option('--dry-run', 'Show the result without writing anything')
   .action((options) => scanCommand(options));
 
 program
   .command('update [message]')
-  .description('Update task state and progress')
-  .action(updateCommand);
+  .description('Update task state and progress (interactive in a terminal; use flags for agents/scripts)')
+  .option('--task <task>', 'What is being worked on now')
+  .option('--problem <problem>', 'Current problem, if any')
+  .option('--file <file>', 'File the next agent should open (must exist)')
+  .option('--location <location>', 'Function/class or line in that file')
+  .option('--instruction <text>', 'What the next agent should do there')
+  .option('--next <steps>', 'Next steps, separated by |')
+  .option('--blocked <text>', 'What the work is blocked on')
+  .option('--progress <percent>', 'Progress 0-100')
+  .option('--decision <text>', 'Log a decision')
+  .option('--why <text>', 'Why the decision was made')
+  .option('--impact <text>', 'Impact of the decision')
+  .option('-y, --yes', 'Non-interactive: use the message and flags only')
+  .action((message, options) => updateCommand(message, options));
 
 program
   .command('load')
@@ -69,8 +83,10 @@ program
 program
   .command('config')
   .description('Configure recall settings')
-  .option('--key <key>', 'Set Gemini API key')
-  .option('--model <model>', 'Set default Gemini model')
+  .option('--provider <provider>', 'Set the AI provider (gemini, anthropic, openai, deepseek, openrouter, groq, mistral, ollama, openai-compatible)')
+  .option('--key <key>', 'Set the API key for the provider')
+  .option('--model <model>', 'Set the default model for the provider')
+  .option('--base-url <url>', 'Set a custom API base URL for the provider (proxies, self-hosted, OpenAI-compatible servers)')
   .option('--show', 'Show current configuration')
   .option('--history-enabled <enabled>', 'Enable/disable local history search (true|false)')
   .option('--history-limit <limit>', 'Set max snippets per file pulled from history search')

@@ -2,10 +2,10 @@
  * Test Checksum Engine
  */
 
-import { createChecksumEngine } from './src/checksum/checksumEngine.js';
-import { createInvalidationStrategy, createCacheManager } from './src/checksum/invalidation.js';
-import { createGraphEngine } from './src/graph/graphEngine.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
+import { createChecksumEngine } from '../../src/checksum/checksumEngine.js';
+import { createInvalidationStrategy, createCacheManager } from '../../src/checksum/invalidation.js';
+import { createGraphEngine } from '../../src/graph/graphEngine.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
 import { readFile } from 'fs/promises';
 
 async function testChecksum() {
