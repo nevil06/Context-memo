@@ -2,14 +2,15 @@
 /**
  * Accuracy benchmark for context-memo.
  *
- *   node eval/run-eval.js [--local] [--ai] [--judge] [--fixtures a,b] [--self] [--model m] [--judge-model m] [--out dir]
+ *   node eval/run-eval.js [--local] [--ai] [--judge] [--fixtures a,b] [--self] [--provider p] [--model m]
+ *                         [--judge-provider p] [--judge-model m] [--no-fact-check] [--out dir]
  *
  * For each fixture: materialise the files in a temp dir, create the git history
  * (commits + uncommitted edits), run the real CLI (`memo scan --yes`), then
  * grade .recall/memory.yaml against hand-written ground truth (eval/grader.js).
  *
  * --local   grade `memo scan --local` (deterministic layer only)   [default if no mode given]
- * --ai      grade `memo scan` (Gemini)                               needs an API key
+ * --ai      grade `memo scan` with the configured AI provider          needs an API key
  * --judge   also have an LLM judge fact-check every AI-written statement
  * --self    also scan a clean clone of this repository (references + judge only)
  */
@@ -40,17 +41,15 @@ if (flag('--ai')) modes.push('ai');
 if (!modes.length) modes.push('local');
 const useJudge = flag('--judge');
 const model = opt('--model');
-const judgeModel = opt('--judge-model', 'gemini-2.5-flash');
+const provider = opt('--provider');
+const judgeProvider = opt('--judge-provider');
+const judgeModel = opt('--judge-model', judgeProvider && judgeProvider !== 'gemini' ? undefined : 'gemini-2.5-flash');
 const outDir = opt('--out', path.join(os.tmpdir(), `memo-eval-${Date.now()}`));
 const fixtureFilter = opt('--fixtures');
 
-async function getApiKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY;
-  try {
-    return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.recall', 'config.json'), 'utf8')).geminiApiKey;
-  } catch {
-    return null;
-  }
+async function getAi(opts) {
+  const { resolveAiConfig } = await import(pathToFileURL(path.join(REPO, 'src', 'commands', 'config.js')).href);
+  return resolveAiConfig(opts);
 }
 
 function git(cwd, ...a) {
@@ -98,6 +97,8 @@ function runScan(dir, mode) {
   const a = [CLI, 'scan', '--yes'];
   if (mode === 'local') a.push('--local');
   if (model && mode === 'ai') a.push('--model', model);
+  if (provider && mode === 'ai') a.push('--provider', provider);
+  if (flag('--no-fact-check') && mode === 'ai') a.push('--no-fact-check');
   const res = spawnSync(process.execPath, a, { cwd: dir, encoding: 'utf8', timeout: 600000 });
   const memPath = path.join(dir, '.recall', 'memory.yaml');
   if (res.status !== 0 || !fs.existsSync(memPath)) {
@@ -114,11 +115,16 @@ async function main() {
   const fixtureDir = path.join(__dirname, 'fixtures');
   let names = fs.readdirSync(fixtureDir).filter(f => f.endsWith('.js')).map(f => f.replace(/\.js$/, '')).sort();
   if (fixtureFilter) names = names.filter(n => fixtureFilter.split(',').includes(n));
-  const apiKey = (modes.includes('ai') || useJudge) ? await getApiKey() : null;
-  if ((modes.includes('ai') || useJudge) && !apiKey) {
-    console.error('No Gemini API key (set GEMINI_API_KEY or run memo config --key).');
-    process.exit(2);
+  const scanAi = modes.includes('ai') ? await getAi({ provider, model }) : null;
+  const judgeAi = useJudge ? await getAi({ provider: judgeProvider || 'gemini', model: judgeModel }) : null;
+  for (const ai of [scanAi, judgeAi].filter(Boolean)) {
+    if (!ai.apiKey && !ai.keyOptional) {
+      console.error(`No API key for ${ai.label} (memo config --provider ${ai.provider} --key ...).`);
+      process.exit(2);
+    }
   }
+  if (scanAi) console.log(`scan: ${scanAi.label} ${scanAi.model}${judgeAi ? `   judge: ${judgeAi.label} ${judgeAi.model}` : ''}
+`);
 
   const targets = names.map(n => ({ name: n, load: async () => import(pathToFileURL(path.join(fixtureDir, `${n}.js`)).href) }));
   if (flag('--self')) targets.push({ name: 'self-repo', self: true });
@@ -143,7 +149,7 @@ async function main() {
         if (useJudge && mode === 'ai') {
           let verdicts = [];
           try {
-            verdicts = await judgeStatements(dir, prose, apiKey, judgeModel);
+            verdicts = await judgeStatements(dir, prose, judgeAi);
           } catch (e) {
             console.log(`(judge unavailable: ${e.message.slice(0, 120)}) `);
           }

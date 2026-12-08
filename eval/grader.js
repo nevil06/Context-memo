@@ -215,6 +215,13 @@ export function gradeMemory(memory, root, expected, opts = {}) {
   }
 
   // ---------------- references in AI prose --------------------------------
+  const declaredDeps = new Set();
+  for (const m of files.filter(f => f === 'package.json' || f.endsWith('/package.json'))) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, m), 'utf8'));
+      Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies }).forEach(d => declaredDeps.add(d.toLowerCase()));
+    } catch { /* ignore malformed manifests */ }
+  }
   const prose = collectProse(memory);
   for (const { field, text } of prose) {
     for (const m of text.matchAll(PATHISH)) {
@@ -223,6 +230,8 @@ export function gradeMemory(memory, root, expected, opts = {}) {
       if (/^~|^\//.test(m[1])) continue;
       // technology names such as "Node.js" are not file references
       if (!p.includes('/') && !fileSet.has(p) && /^(node|next|nuxt|vue|react|express|three|d3|chart|socket|deno|electron)\.(js|io)$/i.test(p)) continue;
+      // "Commander.js"-style library names: the stem is a declared dependency of the project
+      if (!p.includes('/') && !fileSet.has(p) && /^[\w-]+\.(js|io)$/i.test(p) && declaredDeps.has(p.replace(/\.(js|io)$/i, '').toLowerCase())) continue;
       // A missing path is still a correct reference when the code itself imports it
       // (a broken import) or the sentence is explicitly about creating / the absence of it.
       const stem = path.posix.basename(p).replace(/\.[^.]+$/, '');

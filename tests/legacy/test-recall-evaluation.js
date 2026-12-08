@@ -20,7 +20,7 @@ console.log('══════════════════════�
 
 // Load recall memory
 async function loadRecallMemory() {
-  const memoryPath = path.join(__dirname, '.recall', 'memory.yaml');
+  const memoryPath = path.join(process.cwd(), '.recall', 'memory.yaml');
   const content = await fs.readFile(memoryPath, 'utf8');
   return {
     content,
@@ -63,7 +63,7 @@ async function scanActualCodebase() {
 
   for (const [category, dir] of Object.entries(categories)) {
     try {
-      const fullPath = path.join(__dirname, dir);
+      const fullPath = path.join(process.cwd(), dir);
       const entries = await fs.readdir(fullPath);
       const jsFiles = entries.filter(f => f.endsWith('.js'));
       
@@ -193,7 +193,7 @@ async function evaluateRecall() {
   
   // Check if components actually exist
   for (const component of kg.components || []) {
-    const filePath = path.join(__dirname, component.file);
+    const filePath = path.join(process.cwd(), component.file);
     try {
       await fs.access(filePath);
     } catch (error) {

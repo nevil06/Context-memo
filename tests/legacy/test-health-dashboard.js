@@ -2,11 +2,11 @@
  * Test: Phase 3.1 - Repository Health Dashboard
  */
 
-import { HealthDashboard } from './src/dashboard/healthDashboard.js';
-import { formatHealthReport } from './src/dashboard/dashboardFormatter.js';
-import { SymbolRegistry } from './src/registry/symbolRegistry.js';
-import { GraphEngine } from './src/graph/graphEngine.js';
-import { ChecksumEngine } from './src/checksum/checksumEngine.js';
+import { HealthDashboard } from '../../src/dashboard/healthDashboard.js';
+import { formatHealthReport } from '../../src/dashboard/dashboardFormatter.js';
+import { SymbolRegistry } from '../../src/registry/symbolRegistry.js';
+import { GraphEngine } from '../../src/graph/graphEngine.js';
+import { ChecksumEngine } from '../../src/checksum/checksumEngine.js';
 
 console.log('=== Phase 3.1: Repository Health Dashboard Test ===\n');
 

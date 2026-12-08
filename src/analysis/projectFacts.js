@@ -44,6 +44,103 @@ const LANGUAGE_NAMES = {
   scala: 'Scala', vue: 'Vue SFC', svelte: 'Svelte', shell: 'Shell'
 };
 
+// A statement that marks a function body as not implemented
+const STUB_MARKERS = [
+  /\bthrow\s+(?:new\s+)?\w*Error\(\s*[`'"][^`'"]*\b(?:not\s+(?:yet\s+)?implemented|unimplemented|todo|stub|coming soon)\b/i,
+  /\braise\s+NotImplementedError\b/,
+  /\bpanic\(\s*"[^"]*\b(?:not\s+(?:yet\s+)?implemented|unimplemented|todo)\b/i,
+  /\b(?:todo|unimplemented)!\(/,
+  /\bthrow\s+new\s+(?:UnsupportedOperationException|NotImplementedException|NotImplementedError)\b/
+];
+
+/** Language-agnostic function header: returns the declared name or null */
+function functionNameAt(line) {
+  const pats = [
+    /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
+    /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/,
+    /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
+    /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/,
+    /^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/,
+    /^\s*(?:public|private|protected|static|async|override|\s)*\s*(?:[\w<>[\],\s]+\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::\s*[\w<>[\]|, ]+)?\s*\{\s*$/
+  ];
+  for (const re of pats) {
+    const m = line.match(re);
+    if (m && !['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'else'].includes(m[1])) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Functions whose body is a "not implemented" placeholder. A function counts as
+ * a stub when such a marker appears within the first few statements of its body.
+ * @returns {Array<{file, function, line}>}
+ */
+const TEST_PATH = /(^|\/)(tests?|__tests__|spec|__mocks__|fixtures?|testdata)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+$/;
+// Messages that describe a deliberate design, not unfinished work
+const NOT_A_STUB_MSG = /subclass|must (?:provide|implement|override|define|be implemented)|should (?:be )?(?:implement|override)|abstract|override|doesn't provide|does not provide|not supported|unsupported|does not support|doesn't support|cannot be|can't be|read-?only|not allowed|intentionally|\buse\s+[\w.]+|\binstead\b/i;
+
+export function detectStubs(files, graph) {
+  const stubs = [];
+  // Names defined more than once are polymorphic (a base method overridden elsewhere): not stubs
+  const defCount = new Map();
+  const inc = (n) => n && defCount.set(String(n).replace(/^#/, ''), (defCount.get(String(n).replace(/^#/, '')) || 0) + 1);
+  for (const n of graph?.nodes || []) {
+    for (const f of n.functions || []) inc(f.name);
+    for (const c of n.classes || []) for (const m of c.methods || []) inc(m.name);
+  }
+  for (const file of files.code || []) {
+    const text = file.fullContent || '';
+    if (TEST_PATH.test(file.path)) continue;
+    if (!STUB_MARKERS.some(re => re.test(text))) continue;
+    const lines = text.split('\n');
+    const node = graph?.nodes?.find(n => n.file === file.path);
+    const known = [];
+    for (const f of node?.functions || []) if (f.line) known.push({ name: f.name, line: f.line });
+    for (const c of node?.classes || []) for (const m of c.methods || []) if (m.line) known.push({ name: String(m.name).replace(/^#/, ''), line: m.line });
+    for (let i = 0; i < lines.length; i++) {
+      if (!STUB_MARKERS.some(re => re.test(lines[i]))) continue;
+      // Nearest enclosing declaration within 6 lines above (body = marker + optional comments)
+      let name = null;
+      let declLine = 0;
+      const fromParser = known.filter(k => k.line <= i + 1 && i + 1 - k.line <= 6).sort((a, b) => b.line - a.line)[0];
+      if (fromParser) {
+        name = fromParser.name;
+        declLine = fromParser.line;
+      } else {
+        for (let j = i; j >= Math.max(0, i - 6); j--) {
+          const n = functionNameAt(lines[j]);
+          if (n) {
+            name = n;
+            declLine = j + 1;
+            break;
+          }
+        }
+      }
+      if (!name) continue;
+      // Everything between the declaration and the marker must be comments / blank / docstrings
+      const between = lines.slice(declLine, i).filter(l => l.trim() && !/^\s*(\/\/|#|\*|\/\*|"""|'''|"[^"]*"$|'[^']*'$)/.test(l));
+      if (between.length > 1) continue;
+      // message may span a few lines: raise NotImplementedError(\n "subclasses must ..."\n)
+      const message = lines.slice(i, i + 4).join(' ');
+      if (NOT_A_STUB_MSG.test(message)) continue;
+      // decorators / modifiers on the declaration
+      const declArea = lines.slice(Math.max(0, declLine - 3), declLine).join(' ');
+      if (/@abstractmethod|@abc\.abstractmethod|\babstract\b/.test(declArea)) continue;
+      // inside an abstract class (TS/Java/C#)
+      const enclosingClass = lines.slice(0, i).reverse().find(l => /\bclass\s+\w+/.test(l)) || '';
+      if (/\babstract\s+class\b/.test(enclosingClass)) continue;
+      if ((defCount.get(name) || 0) > 1) continue;
+      // dunder / magic methods deliberately refuse an operation
+      if (/^__\w+__$/.test(name)) continue;
+      // an indented method of a class that inherits from a base class overrides it on purpose
+      const inheritsBase = /\bclass\s+\w+\s*\(\s*(?!object\s*\))[\w.]+/.test(enclosingClass) || /\b(extends|implements)\b/.test(enclosingClass);
+      if (enclosingClass && inheritsBase && /^\s+/.test(lines[declLine - 1] || '')) continue;
+      if (!stubs.some(s => s.file === file.path && s.function === name)) stubs.push({ file: file.path, function: name, line: i + 1 });
+    }
+  }
+  return stubs.slice(0, 100);
+}
+
 function readText(root, rel) {
   try {
     return fs.readFileSync(path.join(root, rel), 'utf8');
@@ -190,7 +287,8 @@ export function computeProjectFacts(root, files, graph) {
   }
 
   // Workspace / nested packages (monorepos): their dependencies and entry points count too
-  const nestedManifests = [...all].filter(f => f.endsWith('/package.json') && !f.includes('node_modules/')).sort();
+  const NON_PROJECT_DIR = /(^|\/)(tests?|__tests__|spec|fixtures?|examples?|samples?|playgrounds?|benchmarks?|e2e|demos?|docs?|testdata|__fixtures__)\//;
+  const nestedManifests = [...all].filter(f => f.endsWith('/package.json') && !f.includes('node_modules/') && !NON_PROJECT_DIR.test(f)).sort();
   const workspaceNames = new Set();
   for (const m of nestedManifests) {
     const p = readJson(root, m);
@@ -211,7 +309,9 @@ export function computeProjectFacts(root, files, graph) {
     else if (p.bin) nestedEntries.push(...Object.values(p.bin));
     if (p.main) nestedEntries.push(p.main);
     for (const e of nestedEntries) {
-      const n = posix.normalize(posix.join(dir, String(e).replace(/\\/g, '/')));
+      let n = posix.normalize(posix.join(dir, String(e).replace(/\\/g, '/')));
+      // TypeScript packages publish index.js compiled from an index.ts next to it
+      if (!exists(n) && /\.js$/.test(n)) n = ['.ts', '.tsx', '.mts'].map(x => n.replace(/\.js$/, x)).find(exists) || n;
       if (exists(n) && !facts.entry_points.includes(n)) facts.entry_points.push(n);
     }
   }
@@ -312,12 +412,12 @@ export function computeProjectFacts(root, files, graph) {
     const isPyMain = f.endsWith('.py') && /^if\s+__name__\s*==\s*["']__main__["']\s*:/m.test(content);
     const isRootEntry = ['manage.py', 'main.py', 'app.py', '__main__.py', 'main.go', 'main.rs', 'wsgi.py', 'asgi.py'].includes(base)
       && f.split('/').length <= 3;
-    const isTestFile = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.[^/]+$|(^|\/)test[-_][^/]+$/.test(f);
+    const isTestFile = /(^|\/)(tests?|__tests__|spec|fixtures?|examples?|samples?|benchmarks?|integration|e2e|testdata|playgrounds?)\/|[._-](test|spec)\.[^/]+$|(^|\/)test[-_][^/]+$|(^|\/)runtests\.py$/.test(f);
     const hasShebang = !isTestFile && /^#!.*\b(node|python3?|bun|deno)\b/.test(content);
     // A module that starts a server at top level (`app.listen(...)` not inside a function)
     const startsServer = !isTestFile && /\.(m?[jt]sx?|cjs)$/.test(f) &&
       /^(?:await\s+)?(?:\w+\.)*listen\(/m.test(content);
-    if ((isPyMain || isRootEntry || hasShebang || startsServer) && !facts.entry_points.includes(f)) facts.entry_points.push(f);
+    if (!isTestFile && (isPyMain || isRootEntry || hasShebang || startsServer) && !facts.entry_points.includes(f)) facts.entry_points.push(f);
   }
   // Browser apps (Vite etc.): <script type="module" src="/src/main.tsx"> in index.html
   const indexHtml = readText(root, 'index.html');
@@ -395,6 +495,8 @@ export function computeProjectFacts(root, files, graph) {
     }
   }
   facts.todos = facts.todos.slice(0, 60);
+
+  facts.stubs = detectStubs(files, graph);
 
   facts.test_files = codeFiles.filter(f => /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$/.test(f)).length;
 

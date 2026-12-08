@@ -2,10 +2,10 @@
  * Test Repository Tools
  */
 
-import { TOOLS, validateToolParameters, generateToolDocs } from './src/tools/repositoryTools.js';
-import { createToolExecutor } from './src/tools/toolExecutor.js';
-import { createGraphEngine } from './src/graph/graphEngine.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
+import { TOOLS, validateToolParameters, generateToolDocs } from '../../src/tools/repositoryTools.js';
+import { createToolExecutor } from '../../src/tools/toolExecutor.js';
+import { createGraphEngine } from '../../src/graph/graphEngine.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
 import { readFile } from 'fs/promises';
 
 async function testTools() {

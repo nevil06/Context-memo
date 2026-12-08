@@ -2,10 +2,10 @@
  * Test Multi-Agent Orchestrator
  */
 
-import { createOrchestrator } from './src/agents/orchestrator.js';
-import { createGraphEngine } from './src/graph/graphEngine.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
-import { createWorkingMemory } from './src/memory/workingMemory.js';
+import { createOrchestrator } from '../../src/agents/orchestrator.js';
+import { createGraphEngine } from '../../src/graph/graphEngine.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
+import { createWorkingMemory } from '../../src/memory/workingMemory.js';
 import { readFile } from 'fs/promises';
 
 async function testOrchestrator() {

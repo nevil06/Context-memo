@@ -12,11 +12,11 @@
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
-import { callGemini } from '../src/utils/gemini.js';
+import { callLLMJson } from '../src/ai/llm.js';
 
 const JUDGE_SCHEMA = {
-  type: 'ARRAY',
-  items: {
+  type: 'OBJECT',
+  properties: { verdicts: { type: 'ARRAY', items: {
     type: 'OBJECT',
     properties: {
       id: { type: 'INTEGER' },
@@ -25,7 +25,8 @@ const JUDGE_SCHEMA = {
     },
     required: ['id', 'verdict', 'reason'],
     propertyOrdering: ['id', 'verdict', 'reason']
-  }
+  } } },
+  required: ['verdicts']
 };
 
 function projectDump(root, maxChars) {
@@ -79,10 +80,9 @@ function gitDump(root) {
 /**
  * @param {string} root
  * @param {Array<{field, text}>} statements
- * @param {string} apiKey
- * @param {string} model
+ * @param {{provider, model, apiKey, baseUrl}} ai - judge model (any provider)
  */
-export async function judgeStatements(root, statements, apiKey, model = 'gemini-2.5-flash') {
+export async function judgeStatements(root, statements, ai) {
   if (!statements.length) return [];
   const numbered = statements.map((s, i) => `${i + 1}. [${s.field}] ${s.text.replace(/\s+/g, ' ').trim()}`).join('\n');
   const prompt = `You are a strict fact-checker. Below is a software project (all files, git history and uncommitted diff) and a list of statements an AI wrote about it.
@@ -97,7 +97,7 @@ Statements in task_state.last_task, task_state.current_problem and task_state.co
 Only the files in the FILE LIST exist. Code that imports/requires a file that is not in the list will crash, so any statement that functionality depending on a missing file works is CONTRADICTED.
 Judge the CURRENT state of the files (including uncommitted changes). Documentation files are part of the project but may be stale: a statement that repeats a doc claim the code contradicts is CONTRADICTED.
 
-Return a JSON array with one object per statement: {"id": <number>, "verdict": ..., "reason": <short>}.
+Return JSON: {"verdicts": [{"id": <number>, "verdict": ..., "reason": <short>}]} with one object per statement.
 
 ## STATEMENTS
 ${numbered}
@@ -111,8 +111,8 @@ ${gitDump(root)}
 ## FILES
 ${projectDump(root, 700000)}
 `;
-  const text = await callGemini(prompt, apiKey, { model, schema: JUDGE_SCHEMA, temperature: 0, maxOutputTokens: 65536, retries: 8 });
-  const verdicts = JSON.parse(text);
+  const { data } = await callLLMJson(prompt, { ...ai, schema: JUDGE_SCHEMA, temperature: 0, maxOutputTokens: 65536, retries: 8, noFallback: true });
+  const verdicts = data.verdicts;
   return statements.map((s, i) => {
     const v = verdicts.find(x => x.id === i + 1) || { verdict: 'NO_VERDICT', reason: 'judge returned no verdict' };
     return { ...s, verdict: v.verdict, reason: v.reason };

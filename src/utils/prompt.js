@@ -104,7 +104,10 @@ const RULES = `RULES (accuracy is the top priority; a wrong statement is far wor
 6. Component roles: one factual sentence about what the file's code does. Use status "unknown" unless the code clearly shows the state (e.g. "stub" for placeholder functions, "in_progress" for files with TODOs for core behaviour).
 7. An import listed under BROKEN IMPORTS points to a file that does not exist: the importing code will fail when it runs. Report it in what_is_broken and never describe functionality that depends on the missing file as working or complete.
 8. last_task describes what the DEVELOPERS were doing, as evidenced by uncommitted changes (if any) or else the latest commits. Never describe your own analysis (e.g. "verified files", "updated task state") as a task.
-9. continue_here must point to a real file from the FILE INDEX and, if given, a function/class that exists in that file. Its purpose is to resume the developer's interrupted work: if WORK IN PROGRESS lists files, continue_here.file MUST be one of them (the most relevant one) unless that work is clearly finished. Otherwise base it on the latest commits and open TODO markers.`;
+9. Functions listed under STUBS are placeholders that do not work. Never describe them, or features that depend on them, as working, implemented or live (even if a README says so); list them in what_is_missing instead.
+10. Do not state counts (numbers of files, dependencies, endpoints ...) unless the number appears in VERIFIED FACTS. Do not name packages, services, functions, classes or env vars that do not appear in the evidence.
+11. api_endpoints: only routes whose path string literally appears in the code, as "METHOD /full/path - purpose (file)". external_services: only services the code actually calls or configures (dependency, client code, env var). data_models: only types/classes/tables defined in the code, as "Name - description (file)".
+12. continue_here must point to a real file from the FILE INDEX and, if given, a function/class that exists in that file. Its purpose is to resume the developer's interrupted work: if WORK IN PROGRESS lists files, continue_here.file MUST be one of them (the most relevant one) unless that work is clearly finished. Otherwise base it on the latest commits and open TODO markers.`;
 
 function factsBlock(facts) {
   const lines = [];
@@ -170,6 +173,11 @@ function brokenImportsBlock(graph) {
   const broken = graph.edges.filter(e => e.kind === 'unresolved');
   if (!broken.length) return 'none';
   return broken.map(e => `${e.from} imports "${e.to}" (line ${e.line}) - no such file in the project`).join('\n');
+}
+
+function stubsBlock(facts) {
+  if (!facts.stubs?.length) return 'none';
+  return facts.stubs.map(s => `${s.file}:${s.line} ${s.function}() - body only throws/returns "not implemented"`).join('\n');
 }
 
 function todoBlock(facts) {
@@ -275,6 +283,9 @@ ${gitBlock(gitInfo, graph)}
 ## BROKEN IMPORTS (import targets that do not exist)
 ${brokenImportsBlock(graph)}
 
+## STUBS (functions that are NOT implemented)
+${stubsBlock(facts)}
+
 ## TODO / FIXME MARKERS IN CODE
 ${todoBlock(facts)}
 
@@ -340,6 +351,9 @@ ${gitBlock(gitInfo, graph)}
 ## BROKEN IMPORTS (import targets that do not exist)
 ${brokenImportsBlock(graph)}
 
+## STUBS (functions that are NOT implemented)
+${stubsBlock(facts)}
+
 ## TODO / FIXME MARKERS IN CODE
 ${todoBlock(facts)}
 
@@ -347,6 +361,83 @@ ${todoBlock(facts)}
 ${codeBlock(files, graph, facts, gitInfo, codeBudget, focus)}
 
 Remember the RULES. Return only the JSON object.`;
+}
+
+/** Response schema for the fact-check pass */
+export const FACT_CHECK_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    verdicts: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'INTEGER' },
+          verdict: { type: 'STRING', enum: ['SUPPORTED', 'CONTRADICTED', 'UNSUPPORTED', 'NOT_A_CLAIM'] },
+          reason: S('Short reason, citing the evidence')
+        },
+        required: ['id', 'verdict', 'reason'],
+        propertyOrdering: ['id', 'verdict', 'reason']
+      }
+    }
+  },
+  required: ['verdicts']
+};
+
+/**
+ * Fact-check prompt: the statements that survived deterministic verification,
+ * with the evidence they must be supported by.
+ */
+export function buildFactCheckPrompt({ files, graph, facts, gitInfo, statements, focusFiles = [], quick = false }) {
+  const numbered = statements.map((s, i) => `${i + 1}. [${s.field}] ${s.text.replace(/\s+/g, ' ').trim()}`).join('\n');
+  const codeBudget = quick ? 100000 : 400000;
+  return `You are a strict fact-checker. An AI wrote the statements below about a software project. Check EVERY statement against the evidence (code, git history, verified facts) and label it:
+- SUPPORTED: the evidence clearly supports it (paraphrase and reasonable summarisation are fine).
+- CONTRADICTED: the evidence shows it is false (e.g. a feature described as working is a stub or missing, wrong file/function/behaviour, a number that does not match).
+- UNSUPPORTED: it asserts a specific fact about the project that nothing in the evidence supports (a hallucination), including claims that only stale documentation makes.
+- NOT_A_CLAIM: a suggestion, plan, instruction or next step rather than a statement about the current project.
+
+Rules:
+- Source of truth order: CODE > GIT > VERIFIED FACTS > DOCUMENTATION. Documentation may be outdated or aspirational: a statement that only a doc supports, but the code does not, is UNSUPPORTED (or CONTRADICTED if the code shows otherwise).
+- Functions listed under STUBS do not work. A statement that such a function or the feature built on it works / is implemented is CONTRADICTED.
+- An import listed under BROKEN IMPORTS will fail at runtime: claiming functionality that depends on it works is CONTRADICTED.
+- task_state statements (last_task, current_problem, blocked_on) are factual claims about what the developers did or what the problem is: they must be supported by the git history, uncommitted changes, TODO markers or code.
+- Judge the CURRENT state of the files, including uncommitted changes.
+- Source code shown may be partial for very large projects; if a statement is about a file whose code is not shown, use the FILE INDEX, and only mark UNSUPPORTED if the index and the rest of the evidence give no support.
+
+Return JSON: {"verdicts": [{"id": <statement number>, "verdict": ..., "reason": <short>}]} with one entry per statement.
+
+## STATEMENTS
+${numbered}
+
+## VERIFIED FACTS (computed locally from manifests and code)
+${factsBlock(facts)}
+
+## FILE INDEX (every code file; exports and imports extracted by AST parsing)
+${fileIndexBlock(graph)}
+
+## GIT
+${gitBlock(gitInfo, graph)}
+
+## BROKEN IMPORTS (import targets that do not exist)
+${brokenImportsBlock(graph)}
+
+## STUBS (functions that are NOT implemented)
+${stubsBlock(facts)}
+
+## TODO / FIXME MARKERS IN CODE
+${todoBlock(facts)}
+
+## CONFIGURATION FILES
+${configBlock(files)}
+
+## DOCUMENTATION (may be outdated)
+${docsBlock(files, quick ? 10000 : 30000)}
+
+## SOURCE CODE
+${codeBlock(files, graph, facts, gitInfo, codeBudget, focusFiles)}
+
+Return only the JSON object.`;
 }
 
 export { STATUS_ENUM, PHASE_ENUM };

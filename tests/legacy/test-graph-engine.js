@@ -3,9 +3,9 @@
  */
 
 import { readFile } from 'fs/promises';
-import { createGraphEngine } from './src/graph/graphEngine.js';
-import { calculateImpact, generateImpactReport } from './src/graph/impactAnalysis.js';
-import { dfs, bfs, topologicalSort } from './src/graph/traversal.js';
+import { createGraphEngine } from '../../src/graph/graphEngine.js';
+import { calculateImpact, generateImpactReport } from '../../src/graph/impactAnalysis.js';
+import { dfs, bfs, topologicalSort } from '../../src/graph/traversal.js';
 
 async function testGraphEngine() {
   console.log('🧪 Testing Graph Engine\n');
