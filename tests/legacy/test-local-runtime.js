@@ -2,8 +2,8 @@
  * Test: Phase 3.4 - Local-First Runtime
  */
 
-import { LocalRuntime } from './src/local/localRuntime.js';
-import { formatLocalStatus, formatSearchResults, formatModelTest } from './src/local/localFormatter.js';
+import { LocalRuntime } from '../../src/local/localRuntime.js';
+import { formatLocalStatus, formatSearchResults, formatModelTest } from '../../src/local/localFormatter.js';
 
 console.log('=== Phase 3.4: Local-First Runtime Test ===\n');
 

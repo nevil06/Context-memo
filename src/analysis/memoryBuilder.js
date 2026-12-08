@@ -15,6 +15,13 @@ const posix = path.posix;
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 const strList = (v) => (Array.isArray(v) ? v.map(x => (typeof x === 'string' ? x.trim() : x)).filter(x => x !== '' && x != null) : []);
 
+/** File contents by path for the verifier (code, config, docs) */
+export function corpusFromFiles(files) {
+  if (!files) return {};
+  const pick = (list, key) => Object.fromEntries((list || []).map(f => [f.path, f[key] ?? f.fullContent ?? f.content ?? '']));
+  return { code: pick(files.code, 'fullContent'), config: pick(files.config, 'content'), docs: pick(files.docs, 'content') };
+}
+
 /** Extract the semantic layer from a previously saved memory (for cache reuse / incremental scans) */
 export function semanticFromMemory(memory) {
   if (!memory || typeof memory !== 'object') return null;
@@ -69,7 +76,7 @@ function localHandoff(facts, graph, taskState) {
   if (facts.entry_points.length) parts.push(`Entry points: ${facts.entry_points.join(', ')}.`);
   if (graph.godNodes.length) parts.push(`Most connected files: ${graph.godNodes.slice(0, 3).map(g => g.file).join(', ')}.`);
   if (taskState.uncommitted_changes?.length) parts.push(`Uncommitted changes: ${taskState.uncommitted_changes.slice(0, 5).join(', ')}.`);
-  parts.push('This memory was generated locally without AI analysis; run `memo scan` with a Gemini key for purpose, progress and task reasoning.');
+  parts.push('This memory was generated locally without AI analysis; run `memo scan` with an AI provider configured (Gemini, Claude, OpenAI-compatible or Ollama) for purpose, progress and task reasoning.');
   return parts.join(' ');
 }
 
@@ -83,8 +90,8 @@ function localHandoff(facts, graph, taskState) {
  * @param {string[]} args.allFiles
  * @param {Object} args.gitInfo
  */
-export function buildMemory({ facts, graph, semantic, previousSemantic = null, allFiles, gitInfo, manualTaskState = null }) {
-  const verifier = new MemoryVerifier(graph, allFiles, facts);
+export function buildMemory({ facts, graph, semantic, previousSemantic = null, allFiles, gitInfo, manualTaskState = null, files = null }) {
+  const verifier = new MemoryVerifier(graph, allFiles, facts, corpusFromFiles(files));
   const ai = semantic || {};
   const local = !semantic;
 
@@ -107,10 +114,17 @@ export function buildMemory({ facts, graph, semantic, previousSemantic = null, a
       const c = roleByFile.get(node.file);
       const comp = { name: posix.basename(node.file, posix.extname(node.file)), file: node.file, language: node.language };
       if (c?.role) {
-        const role = verifier.verifyProse(str(c.role), `components[${node.file}].role`);
+        const role = verifier.verifyProse(str(c.role), `components[${node.file}].role`, { positive: true });
         if (role) comp.role = role;
       }
       if (c?.status && STATUS_ENUM.includes(c.status) && c.status !== 'unknown') comp.status = c.status;
+      // Stubs are facts from the code: a file whose exported functions are all placeholders is a stub
+      const fileStubs = (facts.stubs || []).filter(s => s.file === node.file).map(s => s.function);
+      if (fileStubs.length) {
+        comp.stubs = fileStubs;
+        if (verifier.stubFiles.has(node.file)) comp.status = 'stub';
+        else if (comp.status === 'complete') comp.status = 'in_progress';
+      }
       if (node.parsed) {
         comp.exports = node.namedExports || node.exports;
         if (node.defaultExport) comp.default_export = node.defaultExport;
@@ -135,7 +149,7 @@ export function buildMemory({ facts, graph, semantic, previousSemantic = null, a
   } : {
     percent_done: percent,
     phase: PHASE_ENUM.includes(p.phase) ? p.phase : 'unknown',
-    what_works: verifier.verifyList(strList(p.what_works), 'progress.what_works'),
+    what_works: verifier.verifyList(strList(p.what_works), 'progress.what_works', { positive: true }),
     what_is_broken: verifier.verifyList(strList(p.what_is_broken), 'progress.what_is_broken'),
     what_is_missing: verifier.verifyList(strList(p.what_is_missing), 'progress.what_is_missing'),
     technical_debt: verifier.verifyList(strList(p.technical_debt), 'progress.technical_debt')
@@ -155,7 +169,11 @@ export function buildMemory({ facts, graph, semantic, previousSemantic = null, a
   let taskState;
   if (local) {
     taskState = taskStateFromGit(gitInfo, graph);
-    if (manualTaskState) taskState = { ...taskState, ...manualTaskState };
+    if (manualTaskState) {
+      const { updated_by, updated_at, ...manual } = manualTaskState;
+      taskState = { ...taskState, ...manual, completed_recently: taskState.completed_recently };
+      if (manual.continue_here) taskState.continue_here = verifier.verifyContinueHere(manual.continue_here, graph);
+    }
   } else {
     const t = ai.task_state || {};
     taskState = {
@@ -202,7 +220,7 @@ export function buildMemory({ facts, graph, semantic, previousSemantic = null, a
   const memory = {
     project: {
       name: facts.name,
-      purpose: local ? (facts.description || '') : (verifier.verifyProse(str(ai.purpose), 'project.purpose') || facts.description || ''),
+      purpose: local ? (facts.description || '') : (verifier.verifyProse(str(ai.purpose), 'project.purpose', { positive: true }) || facts.description || ''),
       type: local ? 'unknown' : (str(ai.type) || 'unknown'),
       languages: facts.languages,
       stack: facts.stack,
@@ -218,10 +236,10 @@ export function buildMemory({ facts, graph, semantic, previousSemantic = null, a
         name: g.name, file: g.file, connections: g.connections, incoming: g.incoming, outgoing: g.outgoing,
         why_critical: g.why_critical
       })),
-      data_flow: local ? '' : verifier.verifyProse(str(ai.data_flow), 'knowledge_graph.data_flow'),
-      api_endpoints: local ? [] : verifier.verifyList(strList(ai.api_endpoints), 'knowledge_graph.api_endpoints'),
-      data_models: local ? [] : verifier.verifyList(strList(ai.data_models), 'knowledge_graph.data_models'),
-      external_services: local ? [] : verifier.verifyList(strList(ai.external_services), 'knowledge_graph.external_services'),
+      data_flow: local ? '' : verifier.verifyProse(str(ai.data_flow), 'knowledge_graph.data_flow', { positive: true }),
+      api_endpoints: local ? [] : verifier.verifyEndpoints(strList(ai.api_endpoints)),
+      data_models: local ? [] : verifier.verifyModels(strList(ai.data_models)),
+      external_services: local ? [] : verifier.verifyServices(strList(ai.external_services)),
       graph_stats: {
         files: graph.stats.totalFiles,
         parsed_files: graph.stats.parsedFiles,
@@ -237,8 +255,9 @@ export function buildMemory({ facts, graph, semantic, previousSemantic = null, a
     decisions,
     handoff_message: local
       ? localHandoff(facts, graph, taskState)
-      : verifier.verifyProse(str(ai.handoff_message), 'handoff_message')
+      : verifier.verifyProse(str(ai.handoff_message), 'handoff_message', { positive: true })
   };
+  if (facts.stubs?.length) memory.progress.stubs = facts.stubs.map(s => `${s.file}:${s.line} ${s.function}() is not implemented`);
 
   const unresolved = graph.edges.filter(e => e.kind === 'unresolved');
   if (unresolved.length) {

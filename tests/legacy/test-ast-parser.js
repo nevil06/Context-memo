@@ -3,9 +3,9 @@
  * Validates the new AST-based symbol extraction
  */
 
-import { parseFile } from './src/parsers/astParser.js';
-import { createRegistry } from './src/registry/symbolRegistry.js';
-import { validateFileImports } from './src/registry/symbolValidator.js';
+import { parseFile } from '../../src/parsers/astParser.js';
+import { createRegistry } from '../../src/registry/symbolRegistry.js';
+import { validateFileImports } from '../../src/registry/symbolValidator.js';
 import fs from 'fs/promises';
 
 async function testParser() {

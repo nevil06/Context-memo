@@ -2,10 +2,10 @@
  * Test: Phase 3.3 - Edit Replay Timeline
  */
 
-import { EditTimeline } from './src/timeline/editTimeline.js';
-import { formatTimelineReport, formatFileTimeline } from './src/timeline/timelineFormatter.js';
-import { SymbolRegistry } from './src/registry/symbolRegistry.js';
-import { GraphEngine } from './src/graph/graphEngine.js';
+import { EditTimeline } from '../../src/timeline/editTimeline.js';
+import { formatTimelineReport, formatFileTimeline } from '../../src/timeline/timelineFormatter.js';
+import { SymbolRegistry } from '../../src/registry/symbolRegistry.js';
+import { GraphEngine } from '../../src/graph/graphEngine.js';
 
 console.log('=== Phase 3.3: Edit Replay Timeline Test ===\n');
 
